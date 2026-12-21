@@ -13,6 +13,7 @@ import dev.huynkq.gboardvntelex.patches.shared.Constants.COMPATIBILITY_GBOARD
 import dev.huynkq.gboardvntelex.patches.shared.Constants.EXTENSION_CLASS
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PEA_CLASS
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PEA_CONTEXT_FIELD
+import dev.huynkq.gboardvntelex.patches.shared.Constants.PATCH_VERSION
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PREF_KEY
 import dev.huynkq.gboardvntelex.patches.shared.Constants.SETTINGS_XML_PATH
 import org.w3c.dom.Element
@@ -53,7 +54,7 @@ internal val wToUSettingsResourcePatch = resourcePatch(
             toggle.setAndroidAttribute("title", "w to ư")
             toggle.setAndroidAttribute(
                 "summary",
-                "Type w alone for ư; type ww for w. Only applies to Vietnamese Telex.",
+                "Type w alone for ư; type ww for w. Only applies to Vietnamese Telex. Patch v$PATCH_VERSION.",
             )
             toggle.setAndroidAttribute("defaultValue", "true")
             toggle.setAndroidAttribute("persistent", "true")
