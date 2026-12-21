@@ -6,9 +6,6 @@ import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
-import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.iface.instruction.Instruction
-import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import dev.huynkq.gboardvntelex.patches.shared.Constants.COMPATIBILITY_GBOARD
 import dev.huynkq.gboardvntelex.patches.shared.Constants.EXTENSION_CLASS
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PEA_CLASS
@@ -69,16 +66,15 @@ internal val wToUSettingsResourcePatch = resourcePatch(
 /**
  * Public Morphe patch.
  *
- * The transform deliberately runs immediately before Gboard hands text to the
- * real InputConnection (pfp.i/pfp.b/pez.p), after Gboard's own InputContext
- * tracker has recorded the raw text. That keeps Gboard's typing state in sync
- * with the raw keys (so pressing w twice produces raw "ww" and escapes to "w")
- * while the editor receives the transformed "ư".
+ * The transform runs at the start of Gboard's InputContextProxy text-field
+ * diff method (gcm.B), before Gboard turns the diff into an InputConnection
+ * edit. It keeps a stateful whole-word view of the incremental native diffs
+ * and rewrites the diff when earlier characters must change (for example
+ * hwongw -> hương and ww -> w). When no change is needed, the original diff
+ * is passed through untouched.
  *
- * InputBundle pea.E/pea.v/pea.C are only used to capture the application
- * context and current IME definition. pea.C (replaceText) keeps the direct
- * transform because this uncommon path commits text without going through the
- * same runnable chain.
+ * InputBundle pea.E/pea.v/pea.C and the constructor only capture the
+ * application context and current IME definition for the runtime transform.
  */
 @Suppress("unused")
 val gboardVietnameseTelexWToUPatch = bytecodePatch(
@@ -106,10 +102,10 @@ val gboardVietnameseTelexWToUPatch = bytecodePatch(
         injectCapture(peaClass, "C", listOf("I", "I", "Ljava/lang/CharSequence;", "Z", "Z"))
         injectPeaConstructorCapture(peaClass)
 
-        // Transform the full text-field diff in InputContextProxy.B, before it
-        // computes the InputConnection delta. Gboard often commits typing as
-        // small deltas (one character at a time), so transforming the final
-        // InputConnection chunk would treat each w independently and break
+        // Rewrite the incremental text-field diff in InputContextProxy.B using
+        // whole-word state, before Gboard computes the InputConnection delta.
+        // Gboard often emits typing as one-character deltas, so transforming
+        // each diff fragment alone would treat every w independently and break
         // ww escapes / w horns that need the surrounding word.
         injectGcmDiffTransform()
     }
@@ -181,37 +177,14 @@ private fun BytecodePatchContext.injectGcmDiffTransform() {
     )
     val implementation = method.implementation
         ?: error("Gboard target mismatch: Lgcm;->B has no bytecode")
-    if (implementation.instructions.any { it.toString().contains("transformAppString") }) return
+    if (implementation.instructions.any { it.toString().contains("transformTextFieldDiff") }) return
 
-    // After the ten String fields of the text-field diff have been loaded into
-    // v5..v15 (v6=str3, v7=str2, v9=str4, v13=str5, v14=str6, v10=str7,
-    // v15=str8, v11=str9, v12=str10, v5=str11). Transform each full text piece
-    // so all prefix/diff comparisons below run on the app-visible form.
-    val anchorMatches = implementation.instructions.withIndex()
-        .filter { (_, instruction) ->
-            val reference = (instruction as? ReferenceInstruction)?.reference?.toString() ?: ""
-            instruction.opcode == Opcode.IGET_OBJECT && reference == "Lzgx;->j:Ljava/lang/String;"
-        }
-        .map { it.index }
-    check(anchorMatches.isNotEmpty()) {
-        "Gboard target mismatch: expected a zgx.j load in Lgcm;->B"
-    }
-
-    val registers = listOf("v7", "v6", "v9", "v13", "v14", "v10", "v15", "v11", "v12", "v5")
-    val code = registers.joinToString("\n") { register ->
-        """
-            invoke-static {$register}, $EXTENSION_CLASS->transformAppString(Ljava/lang/String;)Ljava/lang/String;
-            move-result-object $register
-        """.trimIndent()
-    }
-    // The first zgx.j load is the initial field extraction near the method start.
-    method.addInstructions(anchorMatches.first() + 1, code)
-}
-
-private fun instructionMatches(instruction: Instruction, anchor: String): Boolean {
-    if (instruction.opcode != Opcode.NEW_INSTANCE) return false
-    val reference = (instruction as? ReferenceInstruction)?.reference?.toString() ?: return false
-    return reference.contains(anchor)
+    // p1 is the zdz text-field diff. The runtime mutates its zgx string
+    // fields (c/d/e/f/g/h/i/j) in place before Gboard reads them below.
+    method.addInstructions(
+        0,
+        "invoke-static {p1}, $EXTENSION_CLASS->transformTextFieldDiff(Ljava/lang/Object;)V",
+    )
 }
 
 private fun Element.androidAttribute(localName: String): String? {

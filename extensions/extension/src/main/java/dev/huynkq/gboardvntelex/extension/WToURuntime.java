@@ -1,8 +1,6 @@
 package dev.huynkq.gboardvntelex.extension;
 
 import android.content.Context;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.view.inputmethod.InputMethodManager;
@@ -13,8 +11,8 @@ import java.lang.reflect.Method;
 import java.util.Locale;
 
 /**
- * Entry point called from Gboard's InputBundle {@code pea} when it sends
- * composing or committed text to the InputConnection.
+ * Runtime entry point called from Gboard's InputContextProxy ({@code gcm.B})
+ * for every text-field diff.
  *
  * <p>The runtime toggle lives in Gboard's own settings page
  * (Correction &amp; suggestions) and is persisted in the default AndroidX
@@ -28,15 +26,26 @@ public final class WToURuntime {
 
     private static volatile Context appContext;
     private static volatile Object inputBundle;
+    private static final WToUDiffTransformer DIFF_TRANSFORMER = new WToUDiffTransformer();
+
+    private static volatile boolean fieldsResolved;
+    private static volatile Field zdzDiffField;
+    private static volatile Field diffC;
+    private static volatile Field diffD;
+    private static volatile Field diffE;
+    private static volatile Field diffF;
+    private static volatile Field diffG;
+    private static volatile Field diffH;
+    private static volatile Field diffI;
+    private static volatile Field diffJ;
 
     private WToURuntime() {
     }
 
     /**
      * Called at the entry of Gboard's InputBundle text methods (pea.E/pea.v/pea.C)
-     * purely to remember the application context and current InputBundle for the
-     * lower-level InputConnection hooks. No text is modified here, so Gboard's
-     * own composing-context tracker keeps seeing the raw keys (for example "ww").
+     * and constructor purely to remember the application context and current
+     * InputBundle for the diff transform and locale fallback.
      */
     public static void captureContext(Context context, Object pea) {
         try {
@@ -46,89 +55,115 @@ public final class WToURuntime {
             }
             if (pea != null) inputBundle = pea;
         } catch (Throwable ignored) {
-            // Keep the previous values; transformAppText() is fail-open.
+            // Keep the previous values; transformTextFieldDiff() is fail-open.
         }
     }
 
     /**
-     * String-returning variant for Gboard's InputContextProxy diff fields.
-     * Applied to the full before/after text of a text-field diff, before the
-     * proxy computes and applies the actual InputConnection change.
+     * Called at the entry of {@code gcm.B(Lzdz;JLqjx;)V} before Gboard reads
+     * the text diff. Mutates the diff's zgx string fields in place when the
+     * current word needs a whole-word w transform, including edits to earlier
+     * characters (for example {@code hwongw} -> {@code hương}).
+     *
+     * <p>Never throws: any failure leaves Gboard's original diff unchanged.
      */
-    public static String transformAppString(String text) {
-        String result = text;
-        if (text != null && !text.isEmpty()) {
-            Context context = appContext;
-            if (context != null) {
-                try {
-                    result = transform(text, context, inputBundle).toString();
-                } catch (Throwable ignored) {
-                    result = text;
-                }
-            }
-        }
-        recordDebug(text, result);
-        return result;
-    }
-
-    // TEMPORARY diagnostic for building the exact Gboard diff-field map.
-    private static final StringBuilder DEBUG_LOG = new StringBuilder();
-    private static int debugCallCounter = 0;
-
-    private static synchronized void recordDebug(String input, String output) {
-        try {
-            int fieldIndex = debugCallCounter++ % 10;
-            if (input != null && !input.isEmpty()) {
-                DEBUG_LOG.append(fieldIndex).append(':').append(input.replace("\n", "\\n"))
-                        .append("=>").append(output == null ? "" : output.replace("\n", "\\n")).append(' ');
-                if (DEBUG_LOG.length() > 5000) {
-                    DEBUG_LOG.delete(0, DEBUG_LOG.length() - 5000);
-                }
-            }
-            if (input != null && (input.indexOf('w') >= 0 || input.indexOf('W') >= 0)) {
-                Context context = appContext;
-                if (context != null) {
-                    ClipboardManager clipboard = (ClipboardManager) context.getSystemService(
-                            Context.CLIPBOARD_SERVICE);
-                    if (clipboard != null) {
-                        clipboard.setPrimaryClip(ClipData.newPlainText(
-                                "w_to_u_debug", "v1.0.5\n" + DEBUG_LOG));
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /**
-     * Called by injected bytecode immediately before Gboard hands composing or
-     * committed text to the real InputConnection. Gboard's pgj tracker has
-     * already recorded the untransformed text, so subsequent key handling and
-     * double-w escapes stay consistent while the app receives the transformed text.
-     */
-    public static CharSequence transformAppText(CharSequence text) {
+    public static void transformTextFieldDiff(Object zdz) {
         Context context = appContext;
-        if (context == null) return text;
-        return transform(text, context, inputBundle);
+        if (context == null) {
+            DIFF_TRANSFORMER.reset();
+            return;
+        }
+        try {
+            if (!isToggleEnabled(context) || !isVietnameseKeyboard(context, inputBundle)) {
+                DIFF_TRANSFORMER.reset();
+                return;
+            }
+        } catch (Throwable ignored) {
+            DIFF_TRANSFORMER.reset();
+            return;
+        }
+
+        try {
+            if (zdz == null || !resolveFields(zdz.getClass())) {
+                DIFF_TRANSFORMER.reset();
+                return;
+            }
+            Object diff = zdzDiffField.get(zdz);
+            if (diff == null) {
+                DIFF_TRANSFORMER.reset();
+                return;
+            }
+
+            String c = (String) diffC.get(diff);
+            String d = (String) diffD.get(diff);
+            String e = (String) diffE.get(diff);
+            String f = (String) diffF.get(diff);
+            String g = (String) diffG.get(diff);
+            String h = (String) diffH.get(diff);
+            String i = (String) diffI.get(diff);
+            String j = (String) diffJ.get(diff);
+
+            WToUDiffTransformer.Result result = DIFF_TRANSFORMER.apply(c, d, e, f, g, h, i, j);
+            if (!result.modified) return;
+
+            diffC.set(diff, result.c);
+            diffD.set(diff, result.d);
+            diffE.set(diff, result.e);
+            diffG.set(diff, result.g);
+        } catch (Throwable ignored) {
+            DIFF_TRANSFORMER.reset();
+        }
     }
 
-    /**
-     * Never throws: any failure leaves Gboard's original text unchanged.
-     */
-    public static CharSequence transform(CharSequence text, Context context, Object pea) {
-        if (text == null || text.length() == 0) return text;
+    private static synchronized boolean resolveFields(Class<?> zdzClass) {
+        if (fieldsResolved) {
+            return zdzDiffField != null && diffC != null;
+        }
+        fieldsResolved = true;
         try {
-            if (!WToUTransform.needsTransform(text.toString())) return text;
-            if (context == null) return text;
-            if (!isToggleEnabled(context)) return text;
-            if (!isVietnameseKeyboard(context, pea)) return text;
+            // Target APK layout (Gboard 18.8.3.1022711984):
+            //   zdz.d -> zgx ; zgx.c/d/e/f/g/h/i/j are its diff strings.
+            Field zdzDiff = zdzClass.getDeclaredField("d");
+            zdzDiff.setAccessible(true);
+            Class<?> diffClass = zdzDiff.getType();
 
-            String raw = text.toString();
-            String transformed = WToUTransform.transform(raw);
-            if (transformed.equals(raw)) return text;
-            return transformed;
+            Field c = stringField(diffClass, "c");
+            Field d = stringField(diffClass, "d");
+            Field e = stringField(diffClass, "e");
+            Field f = stringField(diffClass, "f");
+            Field g = stringField(diffClass, "g");
+            Field h = stringField(diffClass, "h");
+            Field i = stringField(diffClass, "i");
+            Field j = stringField(diffClass, "j");
+            if (c == null || d == null || e == null || f == null
+                    || g == null || h == null || i == null || j == null) {
+                return false;
+            }
+
+            zdzDiffField = zdzDiff;
+            diffC = c;
+            diffD = d;
+            diffE = e;
+            diffF = f;
+            diffG = g;
+            diffH = h;
+            diffI = i;
+            diffJ = j;
+            return true;
         } catch (Throwable ignored) {
-            return text;
+            zdzDiffField = null;
+            return false;
+        }
+    }
+
+    private static Field stringField(Class<?> owner, String name) {
+        try {
+            Field field = owner.getDeclaredField(name);
+            if (field.getType() != String.class) return null;
+            field.setAccessible(true);
+            return field;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
