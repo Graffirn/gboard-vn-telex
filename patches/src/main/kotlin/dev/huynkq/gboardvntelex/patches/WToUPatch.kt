@@ -98,43 +98,20 @@ val gboardVietnameseTelexWToUPatch = bytecodePatch(
     execute {
         val peaClass = mutableClassDefBy(PEA_CLASS)
 
-        // Capture context/IME for the app-text hooks below. Gboard's own
-        // InputContext tracker must keep seeing the raw text, so pea.E and pea.v
-        // are not allowed to rewrite their text.
+        // Capture context/IME early (InputBundle constructor) and again at its
+        // text methods as a cheap safety net. Gboard's own InputContext tracker
+        // must keep seeing raw text, so no text is rewritten at these points.
         injectCapture(peaClass, "E", listOf("Ljava/lang/CharSequence;", "I", "Ljava/lang/Object;"))
         injectCapture(peaClass, "v", listOf("Ljava/lang/CharSequence;", "I", "Z"))
-
-        // replaceText path: capture + direct transform (rare, not the typing path).
         injectCapture(peaClass, "C", listOf("I", "I", "Ljava/lang/CharSequence;", "Z", "Z"))
-        injectPeaTextTransform(
-            peaClass = peaClass,
-            methodName = "C",
-            parameterTypes = listOf("I", "I", "Ljava/lang/CharSequence;", "Z", "Z"),
-            textParameter = "p3",
-        )
+        injectPeaConstructorCapture(peaClass)
 
-        // Transform only the text handed to the real InputConnection.
-        injectAppTextTransform(
-            className = "Lpfp;",
-            methodName = "i",
-            parameterTypes = listOf("Lpgc;", "Ljava/lang/CharSequence;", "I", "Ljava/lang/Object;"),
-            textParameter = "p2",
-            anchor = "Ldt;",
-        )
-        injectAppTextTransform(
-            className = "Lpfp;",
-            methodName = "b",
-            parameterTypes = listOf("Lpgc;", "Ljava/lang/CharSequence;", "I"),
-            textParameter = "p2",
-            anchor = "Lpfn;",
-        )
-        injectAppTextTransform(
-            className = "Lpez;",
-            methodName = "p",
-            parameterTypes = listOf("Ljava/lang/CharSequence;", "I"),
-            textParameter = "p1",
-            anchor = "Lpao;",
-        )
+        // Transform the full text-field diff in InputContextProxy.B, before it
+        // computes the InputConnection delta. Gboard often commits typing as
+        // small deltas (one character at a time), so transforming the final
+        // InputConnection chunk would treat each w independently and break
+        // ww escapes / w horns that need the surrounding word.
+        injectGcmDiffTransform()
     }
 }
 
@@ -172,57 +149,63 @@ private fun injectCapture(
     )
 }
 
-private fun injectPeaTextTransform(
-    peaClass: MutableClass,
-    methodName: String,
-    parameterTypes: List<String>,
-    textParameter: String,
-) {
-    val method = findMethod(peaClass, PEA_CLASS, methodName, parameterTypes)
+private fun injectPeaConstructorCapture(peaClass: MutableClass) {
+    val method = findMethod(
+        peaClass,
+        PEA_CLASS,
+        "<init>",
+        listOf(
+            "Landroid/content/Context;",
+            "Lpeb;",
+            "Lcom/google/android/libraries/inputmethod/metadata/ImeDef;",
+        ),
+    )
     val implementation = method.implementation
-        ?: error("Gboard target mismatch: $PEA_CLASS->$methodName has no bytecode")
-    if (implementation.instructions.any { it.toString().contains("WToURuntime;->transform(") }) return
+        ?: error("Gboard target mismatch: $PEA_CLASS-><init> has no bytecode")
+    if (implementation.instructions.any { it.toString().contains("captureContext") }) return
 
+    // Insert after Object.<init> so p0 is initialized.
     method.addInstructions(
-        0,
-        """
-            iget-object v0, p0, $PEA_CLASS->$PEA_CONTEXT_FIELD:Landroid/content/Context;
-            invoke-static {$textParameter, v0, p0}, $EXTENSION_CLASS->transform(Ljava/lang/CharSequence;Landroid/content/Context;Ljava/lang/Object;)Ljava/lang/CharSequence;
-            move-result-object $textParameter
-        """.trimIndent(),
+        1,
+        "invoke-static {p1, p0}, $EXTENSION_CLASS->captureContext(Landroid/content/Context;Ljava/lang/Object;)V",
     )
 }
 
-private fun BytecodePatchContext.injectAppTextTransform(
-    className: String,
-    methodName: String,
-    parameterTypes: List<String>,
-    textParameter: String,
-    anchor: String,
-) {
-    val owner = mutableClassDefBy(className)
-    val method = findMethod(owner, className, methodName, parameterTypes)
+private fun BytecodePatchContext.injectGcmDiffTransform() {
+    val owner = mutableClassDefBy("Lgcm;")
+    val method = findMethod(
+        owner,
+        "Lgcm;",
+        "B",
+        listOf("Lzdz;", "J", "Lqjx;"),
+    )
     val implementation = method.implementation
-        ?: error("Gboard target mismatch: $className->$methodName has no bytecode")
-    if (implementation.instructions.any { it.toString().contains("transformAppText") }) return
+        ?: error("Gboard target mismatch: Lgcm;->B has no bytecode")
+    if (implementation.instructions.any { it.toString().contains("transformAppString") }) return
 
-    val matches = implementation.instructions.withIndex()
-        .filter { (_, instruction) -> instructionMatches(instruction, anchor) }
+    // After the ten String fields of the text-field diff have been loaded into
+    // v5..v15 (v6=str3, v7=str2, v9=str4, v13=str5, v14=str6, v10=str7,
+    // v15=str8, v11=str9, v12=str10, v5=str11). Transform each full text piece
+    // so all prefix/diff comparisons below run on the app-visible form.
+    val anchorMatches = implementation.instructions.withIndex()
+        .filter { (_, instruction) ->
+            val reference = (instruction as? ReferenceInstruction)?.reference?.toString() ?: ""
+            instruction.opcode == Opcode.IGET_OBJECT && reference == "Lzgx;->j:Ljava/lang/String;"
+        }
         .map { it.index }
-    check(matches.size == 1) {
-        "Gboard target mismatch: expected one '$anchor' instruction in $className->$methodName, found ${matches.size}"
+    check(anchorMatches.isNotEmpty()) {
+        "Gboard target mismatch: expected a zgx.j load in Lgcm;->B"
     }
 
-    // Insert before the runnable that talks to the real InputConnection.
-    // Gboard's pgj InputContext tracker has already been updated with raw text
-    // above this point, so only the app-visible text is transformed.
-    method.addInstructions(
-        matches.single(),
+    val registers = listOf("v7", "v6", "v9", "v13", "v14", "v10", "v15", "v11", "v12", "v5")
+    val code = registers.joinToString("\n") { register ->
         """
-            invoke-static {$textParameter}, $EXTENSION_CLASS->transformAppText(Ljava/lang/CharSequence;)Ljava/lang/CharSequence;
-            move-result-object $textParameter
-        """.trimIndent(),
-    )
+            invoke-static {$register}, $EXTENSION_CLASS->transformAppString(Ljava/lang/String;)Ljava/lang/String;
+            move-result-object $register
+        """.trimIndent()
+    }
+    // The first zgx.j load is the initial field extraction near the method start.
+    method.addInstructions(anchorMatches.first() + 1, code)
 }
 
 private fun instructionMatches(instruction: Instruction, anchor: String): Boolean {

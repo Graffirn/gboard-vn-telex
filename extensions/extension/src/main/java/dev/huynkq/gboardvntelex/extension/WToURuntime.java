@@ -49,6 +49,22 @@ public final class WToURuntime {
     }
 
     /**
+     * String-returning variant for Gboard's InputContextProxy diff fields.
+     * Applied to the full before/after text of a text-field diff, before the
+     * proxy computes and applies the actual InputConnection change.
+     */
+    public static String transformAppString(String text) {
+        if (text == null || text.isEmpty()) return text;
+        Context context = appContext;
+        if (context == null) return text;
+        try {
+            return transform(text, context, inputBundle).toString();
+        } catch (Throwable ignored) {
+            return text;
+        }
+    }
+
+    /**
      * Called by injected bytecode immediately before Gboard hands composing or
      * committed text to the real InputConnection. Gboard's pgj tracker has
      * already recorded the untransformed text, so subsequent key handling and

@@ -6,7 +6,7 @@ Repo: https://github.com/Graffirn/gboard-vn-telex
 
 - No fork of GboardWu; apply it in the same patching pass with GboardWu's base patches.
 - Targets the same Gboard version as GboardWu 5.1.x: **`18.8.3.1022711984-release-arm64-v8a`**.
-- The toggle lives at the bottom of **Gboard Settings → Correction & suggestions → Vietnamese Telex → w to ư**. Its summary shows the running patch version, e.g. `Patch v1.0.3`.
+- The toggle lives at the bottom of **Gboard Settings → Correction & suggestions → Vietnamese Telex → w to ư**. Its summary shows the running patch version, e.g. `Patch v1.0.4`.
 - Enabled by default. Turning it off restores stock Gboard Telex behavior (`w` stays `w`; type `uw` for `ư`).
 
 ## Behavior
@@ -33,14 +33,14 @@ English auto-rollback (`we`, `why`, ...) is out of scope: when typing English on
 - A clean, stock Gboard APK for **`18.8.3.1022711984-release-arm64-v8a`** (for example the arm64-v8a APK from APKMirror/APKPure; the APK tested here has SHA-256 `d328f3d6a73651af9db543ae278123da9f35ff481d7dafb83cdd82b4ac092f3b`).
 - [Morphe Manager](https://github.com/MorpheApp/morphe-documentation) on Android, or Morphe Desktop/CLI on a computer.
 - The **GboardWu** patch source (`https://github.com/jasonwu1994/Gboard-patches`, release `5.1.0`).
-- This project's patch file: `patches-1.0.3.mpp` (built into `patches/build/libs/`; a prebuilt copy is tracked at `dist/patches-1.0.3.mpp`).
+- This project's patch file: `patches-1.0.4.mpp` (built into `patches/build/libs/`; a prebuilt copy is tracked at `dist/patches-1.0.4.mpp`).
 
 ## How to patch
 
 Patch **once, on a clean stock Gboard APK**, selecting patches from both sources:
 
 1. Add the GboardWu source in Morphe Manager and load `patches-5.1.0.mpp`.
-2. Load this project's `patches-1.0.3.mpp`, or add this GitHub repo (`https://github.com/Graffirn/gboard-vn-telex`) directly as a Morphe source.
+2. Load this project's `patches-1.0.4.mpp`, or add this GitHub repo (`https://github.com/Graffirn/gboard-vn-telex`) directly as a Morphe source.
 3. On the clean Gboard APK, select at minimum:
    - GboardWu → **Package Rename** (to install side by side; defaults to `GboardWu` / `dev.jason.com.google.android.inputmethod.latin`)
    - GboardWu → **Add Gboard Signature Bypass**
@@ -54,7 +54,7 @@ With Morphe CLI:
 java -Xmx6g -jar morphe-desktop-2.8.0-all.jar patch \
   -p gboardwu-5.1.0.mpp --exclusive \
      -e "Package Rename" -e "Add Gboard Signature Bypass" \
-  -p dist/patches-1.0.3.mpp -e "Vietnamese Telex: w → ư" \
+  -p dist/patches-1.0.4.mpp -e "Vietnamese Telex: w → ư" \
   -o gboard-patched.apk \
   gboard-18.8.3.1022711984-release-arm64-v8a.apk
 ```
@@ -74,14 +74,11 @@ extensions/extension/src/test/java/.../WToUTransformTest.java
 
 ## How it works
 
-Gboard 18.8.3 uses "Simple Telex": its engine already handles `aw/ow/uw` and `uow`, but a standalone `w` is treated as a consonant. The patch does not modify Gboard's native Telex engine. It captures the context/IME at Gboard's `InputBundle` (`pea.E`, `pea.v`, `pea.C`) and transforms text only immediately before it is handed to the real `InputConnection`, after Gboard's own `InputContext` tracker (`pgj`) has recorded the raw text:
+Gboard 18.8.3 uses "Simple Telex": its engine already handles `aw/ow/uw` and `uow`, but a standalone `w` is treated as a consonant. The patch does not modify Gboard's native Telex engine. It captures the context/IME at Gboard's `InputBundle` (`pea` constructor and `pea.E`/`pea.v`/`pea.C`), then transforms the **full text-field diff** inside Gboard's `InputContextProxy` (`gcm.B`) before that class computes the small `InputConnection` delta:
 
-- `pfp.i` — `setComposingText`
-- `pfp.b` — `commitText`
-- `pez.p` — `commitAutoCorrection`
-- `pea.C` — `replaceText` (rare path; transformed directly)
+- `Lgcm;->B(Lzdz;JLqjx;)V` — all ten text-diff string fields are transformed together, so prefix/diff comparisons see the app-visible spelling rather than per-key fragments.
 
-Keeping Gboard's own tracker on the raw text is intentional: after one `w` Gboard still knows the composing text is `w`, so pressing `w` again produces raw `ww` and the app receives `w` (escape works), while the editor sees `ư` for a single `w`.
+This is necessary because Gboard's native decoder often commits typing one character at a time; rewriting only the final `InputConnection` chunk would treat each `w` in isolation (`hwongw → hưongư`, `ww → ưư`). Transforming the full before/after text at the diff layer lets the diff replace earlier characters correctly (`hwongw → hương`, `ww → w`).
 
 `WToURuntime` checks:
 1. The toggle `gboard_vn_telex_w_to_u` in the patched Gboard package's default SharedPreferences (`<package>_preferences`).
@@ -111,7 +108,7 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew :extensions:extension:testDebugUnitTest
 ```
 
-Output: `patches/build/libs/patches-1.0.3.mpp` (plus `-sources` and `-javadoc` artifacts).
+Output: `patches/build/libs/patches-1.0.4.mpp` (plus `-sources` and `-javadoc` artifacts).
 
 ## Known limitations
 
