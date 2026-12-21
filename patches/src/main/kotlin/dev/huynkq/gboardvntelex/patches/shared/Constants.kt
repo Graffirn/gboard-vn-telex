@@ -15,7 +15,7 @@ object Constants {
     const val GBOARD_VERSION = "18.8.3.1022711984-release-arm64-v8a"
 
     /** Keep in sync with gradle.properties version; shown in the Gboard toggle summary. */
-    const val PATCH_VERSION = "1.0.4"
+    const val PATCH_VERSION = "1.0.5"
     const val PREF_KEY = "gboard_vn_telex_w_to_u"
     const val EXTENSION_CLASS = "Ldev/huynkq/gboardvntelex/extension/WToURuntime;"
     const val PEA_CLASS = "Lpea;"

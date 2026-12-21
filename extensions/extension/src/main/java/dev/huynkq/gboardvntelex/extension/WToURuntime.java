@@ -1,6 +1,8 @@
 package dev.huynkq.gboardvntelex.extension;
 
 import android.content.Context;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.view.inputmethod.InputMethodManager;
@@ -54,13 +56,47 @@ public final class WToURuntime {
      * proxy computes and applies the actual InputConnection change.
      */
     public static String transformAppString(String text) {
-        if (text == null || text.isEmpty()) return text;
-        Context context = appContext;
-        if (context == null) return text;
+        String result = text;
+        if (text != null && !text.isEmpty()) {
+            Context context = appContext;
+            if (context != null) {
+                try {
+                    result = transform(text, context, inputBundle).toString();
+                } catch (Throwable ignored) {
+                    result = text;
+                }
+            }
+        }
+        recordDebug(text, result);
+        return result;
+    }
+
+    // TEMPORARY diagnostic for building the exact Gboard diff-field map.
+    private static final StringBuilder DEBUG_LOG = new StringBuilder();
+    private static int debugCallCounter = 0;
+
+    private static synchronized void recordDebug(String input, String output) {
         try {
-            return transform(text, context, inputBundle).toString();
+            int fieldIndex = debugCallCounter++ % 10;
+            if (input != null && !input.isEmpty()) {
+                DEBUG_LOG.append(fieldIndex).append(':').append(input.replace("\n", "\\n"))
+                        .append("=>").append(output == null ? "" : output.replace("\n", "\\n")).append(' ');
+                if (DEBUG_LOG.length() > 5000) {
+                    DEBUG_LOG.delete(0, DEBUG_LOG.length() - 5000);
+                }
+            }
+            if (input != null && (input.indexOf('w') >= 0 || input.indexOf('W') >= 0)) {
+                Context context = appContext;
+                if (context != null) {
+                    ClipboardManager clipboard = (ClipboardManager) context.getSystemService(
+                            Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(ClipData.newPlainText(
+                                "w_to_u_debug", "v1.0.5\n" + DEBUG_LOG));
+                    }
+                }
+            }
         } catch (Throwable ignored) {
-            return text;
         }
     }
 
