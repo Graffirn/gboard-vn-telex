@@ -1,8 +1,14 @@
 package dev.huynkq.gboardvntelex.patches
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
+import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import dev.huynkq.gboardvntelex.patches.shared.Constants.COMPATIBILITY_GBOARD
 import dev.huynkq.gboardvntelex.patches.shared.Constants.EXTENSION_CLASS
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PEA_CLASS
@@ -16,13 +22,14 @@ private const val PREFERENCE_CATEGORY_TAG = "androidx.preference.PreferenceCateg
 private const val SWITCH_PREFERENCE_TAG = "SwitchPreferenceCompat"
 
 /**
- * Adds a runtime switch directly to Gboard's existing "Correction & suggestions"
- * page. The switch is a normal AndroidX SwitchPreferenceCompat, so Gboard's
- * own preference fragment persists it in the package's default preference file
- * (`<package>_preferences`), which WToURuntime reads on every composing update.
+ * Adds a runtime switch at the bottom of Gboard's existing
+ * "Correction & suggestions" page. The switch is a normal AndroidX
+ * SwitchPreferenceCompat, so Gboard's own preference fragment persists it in
+ * the package's default preference file (`<package>_preferences`), which
+ * WToURuntime reads on every composing update.
  */
 internal val wToUSettingsResourcePatch = resourcePatch(
-    description = "Adds the Vietnamese Telex 'w → ư' toggle to Correction & suggestions.",
+    description = "Adds the Vietnamese Telex 'w to ư' toggle to the bottom of Correction & suggestions.",
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)
 
@@ -43,7 +50,7 @@ internal val wToUSettingsResourcePatch = resourcePatch(
 
             val toggle = document.createElement(SWITCH_PREFERENCE_TAG)
             toggle.setAndroidAttribute("key", PREF_KEY)
-            toggle.setAndroidAttribute("title", "w → ư (Telex)")
+            toggle.setAndroidAttribute("title", "w to ư")
             toggle.setAndroidAttribute(
                 "summary",
                 "Type w alone for ư; type ww for w. Only applies to Vietnamese Telex.",
@@ -52,23 +59,25 @@ internal val wToUSettingsResourcePatch = resourcePatch(
             toggle.setAndroidAttribute("persistent", "true")
 
             category.appendChild(toggle)
-            // Put the shortcut at the top of Correction & suggestions so it is
-            // visible without scrolling past all Google correction categories.
-            root.insertBefore(category, root.firstChild)
+            // Keep the toggle at the bottom of Correction & suggestions.
+            root.appendChild(category)
         }
     }
 }
 
 /**
- * Public Morphe patch. Only hooks the InputBundle methods through which the
- * input logic sends composing/committed text to the InputConnection:
+ * Public Morphe patch.
  *
- * - pea.E(CharSequence, int, Object)  -> setComposingText / setComposingText with attributes
- * - pea.v(CharSequence, int, boolean) -> commitText / commitAutoCorrection
- * - pea.C(int, int, CharSequence, boolean, boolean) -> replaceText
+ * The transform deliberately runs immediately before Gboard hands text to the
+ * real InputConnection (pfp.i/pfp.b/pez.p), after Gboard's own InputContext
+ * tracker has recorded the raw text. That keeps Gboard's typing state in sync
+ * with the raw keys (so pressing w twice produces raw "ww" and escapes to "w")
+ * while the editor receives the transformed "ư".
  *
- * The extension returns the original CharSequence when the toggle is off, the
- * keyboard is not Vietnamese, or no standalone w is present.
+ * InputBundle pea.E/pea.v/pea.C are only used to capture the application
+ * context and current IME definition. pea.C (replaceText) keeps the direct
+ * transform because this uncommon path commits text without going through the
+ * same runnable chain.
  */
 @Suppress("unused")
 val gboardVietnameseTelexWToUPatch = bytecodePatch(
@@ -88,50 +97,91 @@ val gboardVietnameseTelexWToUPatch = bytecodePatch(
     execute {
         val peaClass = mutableClassDefBy(PEA_CLASS)
 
-        injectTextTransform(
-            peaClass = peaClass,
-            methodName = "E",
-            parameterTypes = listOf("Ljava/lang/CharSequence;", "I", "Ljava/lang/Object;"),
-            textParameter = "p1",
-        )
-        injectTextTransform(
-            peaClass = peaClass,
-            methodName = "v",
-            parameterTypes = listOf("Ljava/lang/CharSequence;", "I", "Z"),
-            textParameter = "p1",
-        )
-        injectTextTransform(
+        // Capture context/IME for the app-text hooks below. Gboard's own
+        // InputContext tracker must keep seeing the raw text, so pea.E and pea.v
+        // are not allowed to rewrite their text.
+        injectCapture(peaClass, "E", listOf("Ljava/lang/CharSequence;", "I", "Ljava/lang/Object;"))
+        injectCapture(peaClass, "v", listOf("Ljava/lang/CharSequence;", "I", "Z"))
+
+        // replaceText path: capture + direct transform (rare, not the typing path).
+        injectCapture(peaClass, "C", listOf("I", "I", "Ljava/lang/CharSequence;", "Z", "Z"))
+        injectPeaTextTransform(
             peaClass = peaClass,
             methodName = "C",
             parameterTypes = listOf("I", "I", "Ljava/lang/CharSequence;", "Z", "Z"),
             textParameter = "p3",
         )
+
+        // Transform only the text handed to the real InputConnection.
+        injectAppTextTransform(
+            className = "Lpfp;",
+            methodName = "i",
+            parameterTypes = listOf("Lpgc;", "Ljava/lang/CharSequence;", "I", "Ljava/lang/Object;"),
+            textParameter = "p2",
+            anchor = "Ldt;",
+        )
+        injectAppTextTransform(
+            className = "Lpfp;",
+            methodName = "b",
+            parameterTypes = listOf("Lpgc;", "Ljava/lang/CharSequence;", "I"),
+            textParameter = "p2",
+            anchor = "Lpfn;",
+        )
+        injectAppTextTransform(
+            className = "Lpez;",
+            methodName = "p",
+            parameterTypes = listOf("Ljava/lang/CharSequence;", "I"),
+            textParameter = "p1",
+            anchor = "Lpao;",
+        )
     }
 }
 
-private fun injectTextTransform(
-    peaClass: app.morphe.patcher.util.proxy.mutableTypes.MutableClass,
+private fun findMethod(
+    owner: MutableClass,
+    className: String,
+    methodName: String,
+    parameterTypes: List<String>,
+): MutableMethod {
+    return owner.methods.firstOrNull { candidate ->
+        candidate.name == methodName &&
+            candidate.parameterTypes.map { it.toString() } == parameterTypes
+    } ?: error(
+        "Gboard target mismatch: $className->$methodName(${parameterTypes.joinToString()}) not found",
+    )
+}
+
+private fun injectCapture(
+    peaClass: MutableClass,
+    methodName: String,
+    parameterTypes: List<String>,
+) {
+    val method = findMethod(peaClass, PEA_CLASS, methodName, parameterTypes)
+    val implementation = method.implementation
+        ?: error("Gboard target mismatch: $PEA_CLASS->$methodName has no bytecode")
+    if (implementation.instructions.any { it.toString().contains("captureContext") }) return
+
+    // v0 is unused at the entry of pea.E/pea.v/pea.C.
+    method.addInstructions(
+        0,
+        """
+            iget-object v0, p0, $PEA_CLASS->$PEA_CONTEXT_FIELD:Landroid/content/Context;
+            invoke-static {v0, p0}, $EXTENSION_CLASS->captureContext(Landroid/content/Context;Ljava/lang/Object;)V
+        """.trimIndent(),
+    )
+}
+
+private fun injectPeaTextTransform(
+    peaClass: MutableClass,
     methodName: String,
     parameterTypes: List<String>,
     textParameter: String,
 ) {
-    val method = peaClass.methods.firstOrNull { candidate ->
-        candidate.name == methodName &&
-            candidate.parameterTypes.map { it.toString() } == parameterTypes
-    } ?: error(
-        "Gboard target mismatch: $PEA_CLASS->$methodName(${parameterTypes.joinToString()}) not found",
-    )
-
+    val method = findMethod(peaClass, PEA_CLASS, methodName, parameterTypes)
     val implementation = method.implementation
         ?: error("Gboard target mismatch: $PEA_CLASS->$methodName has no bytecode")
-    val alreadyInjected = implementation.instructions.any { instruction ->
-        instruction.toString().contains("WToURuntime")
-    }
-    if (alreadyInjected) return
+    if (implementation.instructions.any { it.toString().contains("WToURuntime;->transform(") }) return
 
-    // v0 is unused at the start of all three methods (pea.E/pea.v/pea.C).
-    // The extension receives the Context field and the InputBundle itself so it
-    // can read both the setting and Gboard's current IME locale.
     method.addInstructions(
         0,
         """
@@ -140,6 +190,44 @@ private fun injectTextTransform(
             move-result-object $textParameter
         """.trimIndent(),
     )
+}
+
+private fun BytecodePatchContext.injectAppTextTransform(
+    className: String,
+    methodName: String,
+    parameterTypes: List<String>,
+    textParameter: String,
+    anchor: String,
+) {
+    val owner = mutableClassDefBy(className)
+    val method = findMethod(owner, className, methodName, parameterTypes)
+    val implementation = method.implementation
+        ?: error("Gboard target mismatch: $className->$methodName has no bytecode")
+    if (implementation.instructions.any { it.toString().contains("transformAppText") }) return
+
+    val matches = implementation.instructions.withIndex()
+        .filter { (_, instruction) -> instructionMatches(instruction, anchor) }
+        .map { it.index }
+    check(matches.size == 1) {
+        "Gboard target mismatch: expected one '$anchor' instruction in $className->$methodName, found ${matches.size}"
+    }
+
+    // Insert before the runnable that talks to the real InputConnection.
+    // Gboard's pgj InputContext tracker has already been updated with raw text
+    // above this point, so only the app-visible text is transformed.
+    method.addInstructions(
+        matches.single(),
+        """
+            invoke-static {$textParameter}, $EXTENSION_CLASS->transformAppText(Ljava/lang/CharSequence;)Ljava/lang/CharSequence;
+            move-result-object $textParameter
+        """.trimIndent(),
+    )
+}
+
+private fun instructionMatches(instruction: Instruction, anchor: String): Boolean {
+    if (instruction.opcode != Opcode.NEW_INSTANCE) return false
+    val reference = (instruction as? ReferenceInstruction)?.reference?.toString() ?: return false
+    return reference.contains(anchor)
 }
 
 private fun Element.androidAttribute(localName: String): String? {

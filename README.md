@@ -6,7 +6,7 @@ Repo: https://github.com/Graffirn/gboard-vn-telex
 
 - No fork of GboardWu; apply it in the same patching pass with GboardWu's base patches.
 - Targets the same Gboard version as GboardWu 5.1.x: **`18.8.3.1022711984-release-arm64-v8a`**.
-- The toggle lives in **Gboard Settings → Correction & suggestions → Vietnamese Telex → w → ư (Telex)**.
+- The toggle lives at the bottom of **Gboard Settings → Correction & suggestions → Vietnamese Telex → w to ư**.
 - Enabled by default. Turning it off restores stock Gboard Telex behavior (`w` stays `w`; type `uw` for `ư`).
 
 ## Behavior
@@ -46,7 +46,7 @@ Patch **once, on a clean stock Gboard APK**, selecting patches from both sources
    - GboardWu → **Add Gboard Signature Bypass**
    - This project → **Vietnamese Telex: w → ư**
 4. Patch and install the patched APK. Enable the patched keyboard in **Settings → System → Languages & input → On-screen keyboard → Manage keyboards**.
-5. In the patched Gboard: **Correction & suggestions** → **Vietnamese Telex** → toggle **w → ư (Telex)**.
+5. In the patched Gboard: **Correction & suggestions** → bottom of the page → **Vietnamese Telex** → toggle **w to ư**.
 
 With Morphe CLI:
 
@@ -74,11 +74,14 @@ extensions/extension/src/test/java/.../WToUTransformTest.java
 
 ## How it works
 
-Gboard 18.8.3 uses "Simple Telex": its engine already handles `aw/ow/uw` and `uow`, but a standalone `w` is treated as a consonant. The patch does not modify Gboard's native Telex engine; it injects calls at the three `InputBundle` text-output points before text reaches the `InputConnection`:
+Gboard 18.8.3 uses "Simple Telex": its engine already handles `aw/ow/uw` and `uow`, but a standalone `w` is treated as a consonant. The patch does not modify Gboard's native Telex engine. It captures the context/IME at Gboard's `InputBundle` (`pea.E`, `pea.v`, `pea.C`) and transforms text only immediately before it is handed to the real `InputConnection`, after Gboard's own `InputContext` tracker (`pgj`) has recorded the raw text:
 
-- `pea.E` — `setComposingText`
-- `pea.v` — `commitText` / `commitAutoCorrection`
-- `pea.C` — `replaceText`
+- `pfp.i` — `setComposingText`
+- `pfp.b` — `commitText`
+- `pez.p` — `commitAutoCorrection`
+- `pea.C` — `replaceText` (rare path; transformed directly)
+
+Keeping Gboard's own tracker on the raw text is intentional: after one `w` Gboard still knows the composing text is `w`, so pressing `w` again produces raw `ww` and the app receives `w` (escape works), while the editor sees `ư` for a single `w`.
 
 `WToURuntime` checks:
 1. The toggle `gboard_vn_telex_w_to_u` in the patched Gboard package's default SharedPreferences (`<package>_preferences`).

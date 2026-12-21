@@ -24,11 +24,43 @@ public final class WToURuntime {
     /** Must match the preference key injected into res/xml/setting_correction.xml. */
     public static final String PREF_KEY = "gboard_vn_telex_w_to_u";
 
+    private static volatile Context appContext;
+    private static volatile Object inputBundle;
+
     private WToURuntime() {
     }
 
     /**
-     * Called by injected bytecode at the entry of pea.E, pea.v and pea.C.
+     * Called at the entry of Gboard's InputBundle text methods (pea.E/pea.v/pea.C)
+     * purely to remember the application context and current InputBundle for the
+     * lower-level InputConnection hooks. No text is modified here, so Gboard's
+     * own composing-context tracker keeps seeing the raw keys (for example "ww").
+     */
+    public static void captureContext(Context context, Object pea) {
+        try {
+            if (context != null) {
+                Context application = context.getApplicationContext();
+                appContext = application != null ? application : context;
+            }
+            if (pea != null) inputBundle = pea;
+        } catch (Throwable ignored) {
+            // Keep the previous values; transformAppText() is fail-open.
+        }
+    }
+
+    /**
+     * Called by injected bytecode immediately before Gboard hands composing or
+     * committed text to the real InputConnection. Gboard's pgj tracker has
+     * already recorded the untransformed text, so subsequent key handling and
+     * double-w escapes stay consistent while the app receives the transformed text.
+     */
+    public static CharSequence transformAppText(CharSequence text) {
+        Context context = appContext;
+        if (context == null) return text;
+        return transform(text, context, inputBundle);
+    }
+
+    /**
      * Never throws: any failure leaves Gboard's original text unchanged.
      */
     public static CharSequence transform(CharSequence text, Context context, Object pea) {
