@@ -87,6 +87,57 @@ public final class WToUTransformTest {
         check("Twơ", "Tươ");
     }
 
+    @Test public void wFinishesHornAfterDerivedU() {
+        // Gboard may leave the second w literal once the word contains ư.
+        check("hwowng", "hương");      // h + w + o + w + ng
+        check("hưowng", "hương");      // first ư already displayed, o + w literal
+        check("hwongw", "hương");      // h + w + ong + w
+        check("hưongw", "hương");
+        check("hưow", "hươ");
+        check("hưows", "hướ");         // hướ... tone pending
+        check("hưongws", "hướng");
+        check("hưongwf", "hường");
+        check("wow", "ươ");
+        check("twow", "tươ");
+        check("wows", "ướ");          // raw literal wows
+        check("twows", "tướ");
+        check("hwowngs", "hướng");
+        check("hwongws", "hướng");
+        check("hwowngf", "hường");
+        check("twowngs", "tướng");
+        check("thwowngj", "thượng");
+        check("ngwowi", "ngươi");
+        check("ngwowif", "người");
+        check("hwow", "hươ");
+        check("twowi", "tươi");
+    }
+
+    @Test public void hornLooksBackAcrossFollowingVowel() {
+        // guiw / guiws: w looks back to u across i, then the tone moves to ư.
+        check("guiw", "gưi");
+        check("guiwr", "gửi");
+        check("guỉw", "gửi");
+    }
+
+    @Test public void standaloneWStaysLiteralAfterOtherVowel() {
+        check("iw", "iw");
+        check("yw", "yw");
+        check("ew", "ew");
+        check("uw", "uw");        // native escape uww
+        check("ow", "ow");        // native escape oww
+        check("aw", "aw");        // native escape aww
+    }
+
+    @Test public void unikeyUawAndQuawRules() {
+        check("muaw", "mưa");
+        check("muawf", "mừa");
+        check("cuaw", "cưa");
+        check("cuawr", "cửa");
+        check("quaw", "quă");
+        check("quawng", "quăng");
+        check("quawngs", "quắng");
+    }
+
     @Test public void mixedCase() {
         check("TWS", "TỨ");
         check("Wá", "Ứa");

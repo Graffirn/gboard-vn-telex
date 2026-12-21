@@ -52,7 +52,7 @@ public final class WToUTransform {
         char base;
         int mark;
         int tone;
-        final boolean derived;
+        boolean derived;
 
         Unit(char base, int mark, int tone, boolean derived) {
             this.base = base;
@@ -108,6 +108,10 @@ public final class WToUTransform {
     private static List<Unit> parseAndRewriteW(String raw) {
         List<Unit> units = new ArrayList<>(raw.length() + 1);
         boolean wLiteral = false;
+        // True once the word contains a w-derived ư or a horned ư. Gboard
+        // leaves w literal after such a vowel (for example h + w + o + w),
+        // so the transform must finish the horn/breve work itself.
+        boolean wInfluence = false;
         int i = 0;
         while (i < raw.length()) {
             char c = raw.charAt(i);
@@ -136,9 +140,8 @@ public final class WToUTransform {
                 int end = i + 1;
                 while (end < raw.length() && isW(raw.charAt(end))) end++;
                 int runLength = end - i;
-                if (runLength == 1) {
-                    units.add(derivedU(c));
-                } else {
+
+                if (runLength >= 2) {
                     // ww -> w, www -> ww, etc. The case follows the first key of the run.
                     char literal = c == 'W' ? 'W' : 'w';
                     for (int n = 0; n < runLength - 1; n++) {
@@ -146,14 +149,155 @@ public final class WToUTransform {
                     }
                     // All later w's in this word are literal until the word ends.
                     wLiteral = true;
+                    i = end;
+                    continue;
+                }
+
+                // A single w inside a word that already contains a w-derived
+                // (or horned) ư may still be a horn/breve key that Gboard left
+                // literal, e.g. h+ư+o+w => hươ or h+ư+ong+w => hương.
+                // When w follows a vowel that cannot take a horn (for example
+                // guiw: w after i), it can still look back to an earlier a/o/u.
+                // If w immediately follows an unmarked a/o/u without any prior
+                // w/ư influence, treat it as a native escape (aww -> aw, oww ->
+                // ow, uww -> uw) instead of re-applying the horn.
+                // Unikey's uaw rule: muaw -> mưa, cuawr -> cửa; after qu the u
+                // belongs to the onset and a takes the breve (quawng -> quăng).
+                if (!wInfluence) {
+                    int uaTarget = uaSpecialTarget(units);
+                    if (uaTarget >= 0) {
+                        applyWToVowel(units, uaTarget, end == raw.length());
+                        wInfluence = true;
+                        i = end;
+                        continue;
+                    }
+                }
+
+                boolean immediateHornTarget = units.size() > 0
+                        && isUnmarkedHornTarget(units.get(units.size() - 1));
+                if (wInfluence || !immediateHornTarget) {
+                    int target = findHornTarget(units);
+                    if (target >= 0) {
+                        applyWToVowel(units, target, end == raw.length());
+                        wInfluence = true;
+                        i = end;
+                        continue;
+                    }
+                }
+
+                // A w after a vowel that cannot take a horn/breve stays literal
+                // (iw, yw, and native escapes like uww -> uw). A w with no vowel
+                // in the word yet is the standalone ư key (w, tw, nhw, hw...).
+                if (hasVowel(units)) {
+                    units.add(literalW(c));
+                } else {
+                    units.add(derivedU(c));
+                    wInfluence = true;
                 }
                 i = end;
                 continue;
             }
-            units.add(parse(c));
+
+            Unit unit = parse(c);
+            units.add(unit);
+            if (isUWithHorn(unit)) wInfluence = true;
             i++;
         }
         return units;
+    }
+
+    private static boolean hasVowel(List<Unit> units) {
+        for (Unit unit : units) {
+            if (isVowel(unit)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isUWithHorn(Unit unit) {
+        return Character.toLowerCase(unit.base) == 'u' && unit.mark == MARK_HORN;
+    }
+
+    private static int uaSpecialTarget(List<Unit> units) {
+        int size = units.size();
+        if (size < 2) return -1;
+        Unit a = units.get(size - 1);
+        Unit u = units.get(size - 2);
+        if (!isUnmarkedHornTarget(a) || Character.toLowerCase(a.base) != 'a') return -1;
+        if (!isUnmarkedU(u)) return -1;
+        if (size >= 3 && isQ(units.get(size - 3))) {
+            // qu + a + w -> quă (a gets the breve)
+            return size - 1;
+        }
+        // u + a + w -> ưa (u gets the horn, a stays plain)
+        return size - 2;
+    }
+
+    private static boolean isUnmarkedHornTarget(Unit unit) {
+        if (unit.mark != MARK_NONE) return false;
+        char base = Character.toLowerCase(unit.base);
+        return base == 'a' || base == 'o' || base == 'u';
+    }
+
+    private static boolean isUnmarkedU(Unit unit) {
+        return Character.toLowerCase(unit.base) == 'u' && unit.mark == MARK_NONE;
+    }
+
+    private static boolean isQ(Unit unit) {
+        return Character.toLowerCase(unit.base) == 'q' && unit.mark == MARK_NONE;
+    }
+
+    /**
+     * Finds the last unshaped a/o/u in the current word that a w can modify.
+     * Consonants and existing shaped vowels (ư, ơ, ă, ...) are skipped.
+     */
+    private static int findHornTarget(List<Unit> units) {
+        for (int i = units.size() - 1; i >= 0; i--) {
+            Unit unit = units.get(i);
+            if (!Character.isLetter(unit.base)) return -1;
+            if (unit.mark != MARK_NONE) continue;
+            char base = Character.toLowerCase(unit.base);
+            if (base == 'a' || base == 'o' || base == 'u') return i;
+        }
+        return -1;
+    }
+
+    private static void applyWToVowel(List<Unit> units, int target, boolean atWordEnd) {
+        Unit unit = units.get(target);
+        char base = Character.toLowerCase(unit.base);
+        if (base == 'o') {
+            // uo + w -> ươ, except qu where u belongs to the q onset.
+            boolean hornPrecedingU = target > 0
+                    && isUnmarkedU(units.get(target - 1))
+                    && !(target > 1 && isQ(units.get(target - 2)));
+            unit.mark = MARK_HORN;
+            unit.derived = true;
+            if (hornPrecedingU) {
+                Unit previous = units.get(target - 1);
+                previous.mark = MARK_HORN;
+                previous.derived = true;
+            }
+        } else if (base == 'u') {
+            unit.mark = MARK_HORN;
+            unit.derived = true;
+        } else if (base == 'a') {
+            // muaw / cuaw at the end of a word is ưa, not uă; after qu, u is
+            // part of the onset so a still takes the breve (quawng -> quăng).
+            boolean hornPrecedingU = atWordEnd && target > 0
+                    && isUnmarkedU(units.get(target - 1))
+                    && !(target > 1 && isQ(units.get(target - 2)));
+            if (hornPrecedingU) {
+                Unit previous = units.get(target - 1);
+                previous.mark = MARK_HORN;
+                previous.derived = true;
+                if (unit.tone != TONE_NONE) {
+                    previous.tone = unit.tone;
+                    unit.tone = TONE_NONE;
+                }
+            } else {
+                unit.mark = MARK_BREVE;
+                unit.derived = true;
+            }
+        }
     }
 
     /**
@@ -193,6 +337,13 @@ public final class WToUTransform {
 
     private static int firstDerivedIndex(List<Unit> units) {
         for (int i = 0; i < units.size(); i++) {
+            if (units.get(i).derived) return i;
+        }
+        return -1;
+    }
+
+    private static int lastDerivedIndex(List<Unit> units) {
+        for (int i = units.size() - 1; i >= 0; i--) {
             if (units.get(i).derived) return i;
         }
         return -1;
@@ -253,11 +404,13 @@ public final class WToUTransform {
      * (which Gboard treated as a consonant), e.g. tws. Now that w is ư, replay
      * those keys against the derived vowel using normal Telex semantics.
      */
-    private static void applyPendingToneKeys(List<Unit> units, int derivedIndex) {
-        Unit target = units.get(derivedIndex);
+    private static void applyPendingToneKeys(List<Unit> units, int firstDerivedIndex) {
+        int targetIndex = lastDerivedIndex(units);
+        if (targetIndex < 0) targetIndex = firstDerivedIndex;
+        Unit target = units.get(targetIndex);
         int tone = TONE_NONE;
 
-        for (int i = derivedIndex + 1; i < units.size(); i++) {
+        for (int i = firstDerivedIndex + 1; i < units.size(); i++) {
             Unit unit = units.get(i);
             if (!isPlainToneKey(unit)) continue;
             char key = Character.toLowerCase(unit.base);
