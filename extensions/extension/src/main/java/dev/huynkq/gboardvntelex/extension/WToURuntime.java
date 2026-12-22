@@ -1,7 +1,5 @@
 package dev.huynkq.gboardvntelex.extension;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
@@ -104,8 +102,6 @@ public final class WToURuntime {
             String h = (String) diffH.get(diff);
             String i = (String) diffI.get(diff);
             String j = (String) diffJ.get(diff);
-            debugLog("D c=[" + c + "] d=[" + d + "] e=[" + e + "] f=[" + f
-                    + "] g=[" + g + "] h=[" + h + "] i=[" + i + "] j=[" + j + "]");
 
             WToUDiffTransformer.Result result = DIFF_TRANSFORMER.apply(c, d, e, f, g, h, i, j);
             if (!result.modified) return;
@@ -119,32 +115,6 @@ public final class WToURuntime {
         }
     }
 
-
-    private static final StringBuilder DEBUG_LOG = new StringBuilder();
-
-    public static synchronized void debugDelete(int left, int right) {
-        debugLog("DEL g(" + left + "," + right + ")");
-    }
-
-    private static synchronized void debugLog(String line) {
-        if (line == null || line.length() > 160 || line.indexOf('\n') >= 0) return;
-        DEBUG_LOG.append(line).append('\n');
-        if (DEBUG_LOG.length() > 4000) {
-            DEBUG_LOG.delete(0, DEBUG_LOG.length() - 4000);
-        }
-        if (!line.startsWith("DEL ") && !line.startsWith("D ")) return;
-        try {
-            Context context = appContext;
-            if (context == null) return;
-            ClipboardManager clipboard = (ClipboardManager) context.getSystemService(
-                    Context.CLIPBOARD_SERVICE);
-            if (clipboard != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText(
-                        "w_to_u_debug", "v1.0.7\n" + DEBUG_LOG));
-            }
-        } catch (Throwable ignored) {
-        }
-    }
 
     private static synchronized boolean resolveFields(Class<?> zdzClass) {
         if (fieldsResolved) {

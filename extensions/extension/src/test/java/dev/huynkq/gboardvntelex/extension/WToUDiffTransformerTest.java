@@ -78,6 +78,26 @@ public final class WToUDiffTransformerTest {
         assertEquals("hương", simulator.editor.toString());
     }
 
+    @Test public void emptyDiffResetsClearedWord() {
+        Simulator simulator = new Simulator();
+        simulator.typeRaw("thu");
+        simulator.diff("u", "ư");
+        simulator.diff("ư", "ử");
+        assertEquals("thử", simulator.editor.toString());
+
+        // Gboard reports an all-empty diff when the composing word is cleared.
+        WToUDiffTransformer.Result cleared =
+                simulator.transformer.apply("", "", "", "", "", "", "", "");
+        assertFalse(cleared.modified);
+        // The editor's word was cleared by Gboard; only the old words remain.
+        simulator.editor.setLength(0);
+
+        simulator.typeRaw("tw");
+        assertEquals("tư", simulator.editor.toString());
+        // The cleared word must not leak its old w-history into the retyped word.
+        assertEquals("tư", WToUTransform.transform("tw"));
+    }
+
     @Test public void spaceResetsWordState() {
         Simulator simulator = new Simulator();
         simulator.typeRaw("hwongw");

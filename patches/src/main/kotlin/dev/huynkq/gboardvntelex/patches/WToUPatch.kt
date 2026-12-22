@@ -101,7 +101,6 @@ val gboardVietnameseTelexWToUPatch = bytecodePatch(
         injectCapture(peaClass, "v", listOf("Ljava/lang/CharSequence;", "I", "Z"))
         injectCapture(peaClass, "C", listOf("I", "I", "Ljava/lang/CharSequence;", "Z", "Z"))
         injectPeaConstructorCapture(peaClass)
-        injectDebugDeleteHook()
 
         // Rewrite the incremental text-field diff in InputContextProxy.B using
         // whole-word state, before Gboard computes the InputConnection delta.
@@ -196,16 +195,4 @@ private fun Element.androidAttribute(localName: String): String? {
 
 private fun Element.setAndroidAttribute(localName: String, value: String) {
     setAttributeNS(ANDROID_NS, "android:$localName", value)
-}
-
-private fun BytecodePatchContext.injectDebugDeleteHook() {
-    val owner = mutableClassDefBy("Lpdw;")
-    val method = findMethod(owner, "Lpdw;", "g", listOf("I", "I"))
-    val implementation = method.implementation
-        ?: error("Gboard target mismatch: Lpdw;->g has no bytecode")
-    if (implementation.instructions.any { it.toString().contains("debugDelete") }) return
-    method.addInstructions(
-        0,
-        "invoke-static {p1, p2}, $EXTENSION_CLASS->debugDelete(II)V",
-    )
 }

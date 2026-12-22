@@ -81,6 +81,10 @@ public final class WToUDiffTransformer {
 
         if (e.isEmpty()) {
             if (c.isEmpty()) {
+                // Gboard sends an all-empty text diff when the current word is
+                // cleared (for example backspace on the composing word). The
+                // editor no longer contains the tracked word, so start fresh.
+                reset();
                 return passThrough(c, d, e, g);
             }
             if (!isLetters(c) || !rawWord.endsWith(c)) {
