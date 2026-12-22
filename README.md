@@ -6,8 +6,10 @@ Repo: https://github.com/Graffirn/gboard-vn-telex
 
 - No fork of GboardWu; apply it in the same patching pass with GboardWu's base patches.
 - Targets the same Gboard version as GboardWu 5.1.x: **`18.8.3.1022711984-release-arm64-v8a`**.
-- The toggle lives at the bottom of **Gboard Settings → Correction & suggestions → Vietnamese Telex → w to ư**. Its summary shows the running patch version, e.g. `Patch v1.0.10`.
-- Enabled by default. Turning it off restores stock Gboard Telex behavior (`w` stays `w`; type `uw` for `ư`).
+- Adds a top-level **Gboard Settings → Telex** menu (same level as Correction & suggestions) with:
+  - **Version** showing the patch version, e.g. `1.0.11`;
+  - **w to ư** toggle (enabled by default; turning it off restores stock Gboard Telex behavior);
+  - **Debug logging** toggle (off by default; logs Gboard text-field diffs to the clipboard for troubleshooting).
 
 ## Behavior
 
@@ -33,20 +35,20 @@ English auto-rollback (`we`, `why`, ...) is out of scope: when typing English on
 - A clean, stock Gboard APK for **`18.8.3.1022711984-release-arm64-v8a`** (for example the arm64-v8a APK from APKMirror/APKPure; the APK tested here has SHA-256 `d328f3d6a73651af9db543ae278123da9f35ff481d7dafb83cdd82b4ac092f3b`).
 - [Morphe Manager](https://github.com/MorpheApp/morphe-documentation) on Android, or Morphe Desktop/CLI on a computer.
 - The **GboardWu** patch source (`https://github.com/jasonwu1994/Gboard-patches`, release `5.1.0`).
-- This project's patch file: `patches-1.0.10.mpp` (built into `patches/build/libs/`; a prebuilt copy is tracked at `dist/patches-1.0.10.mpp`).
+- This project's patch file: `patches-1.0.11.mpp` (built into `patches/build/libs/`; a prebuilt copy is tracked at `dist/patches-1.0.11.mpp`).
 
 ## How to patch
 
 Patch **once, on a clean stock Gboard APK**, selecting patches from both sources:
 
 1. Add the GboardWu source in Morphe Manager and load `patches-5.1.0.mpp`.
-2. Load this project's `patches-1.0.10.mpp`, or add this GitHub repo (`https://github.com/Graffirn/gboard-vn-telex`) directly as a Morphe source.
+2. Load this project's `patches-1.0.11.mpp`, or add this GitHub repo (`https://github.com/Graffirn/gboard-vn-telex`) directly as a Morphe source.
 3. On the clean Gboard APK, select at minimum:
    - GboardWu → **Package Rename** (to install side by side; defaults to `GboardWu` / `dev.jason.com.google.android.inputmethod.latin`)
    - GboardWu → **Add Gboard Signature Bypass**
    - This project → **Vietnamese Telex: w → ư**
 4. Patch and install the patched APK. Enable the patched keyboard in **Settings → System → Languages & input → On-screen keyboard → Manage keyboards**.
-5. In the patched Gboard: **Correction & suggestions** → bottom of the page → **Vietnamese Telex** → toggle **w to ư**.
+5. In the patched Gboard: **Telex** (top-level menu, next to Correction & suggestions) → check **Version**, toggle **w to ư**, and enable **Debug logging** only while capturing a bug log.
 
 With Morphe CLI:
 
@@ -54,7 +56,7 @@ With Morphe CLI:
 java -Xmx6g -jar morphe-desktop-2.8.0-all.jar patch \
   -p gboardwu-5.1.0.mpp --exclusive \
      -e "Package Rename" -e "Add Gboard Signature Bypass" \
-  -p dist/patches-1.0.10.mpp -e "Vietnamese Telex: w → ư" \
+  -p dist/patches-1.0.11.mpp -e "Vietnamese Telex: w → ư" \
   -o gboard-patched.apk \
   gboard-18.8.3.1022711984-release-arm64-v8a.apk
 ```
@@ -67,7 +69,7 @@ Note: `--exclusive` is only for a minimal test build; remove it and select any a
 patches/src/main/kotlin/.../WToUPatch.kt      # bytecode patch + resource switch
 patches/src/main/kotlin/.../shared/Constants.kt
 extensions/extension/src/main/java/.../
-  WToURuntime.java                            # reads toggle + locale, mutates gcm diff
+  WToURuntime.java                            # reads toggles + locale, mutates gcm diff, debug log
   WToUDiffTransformer.java                    # stateful whole-word diff rewrite
   WToUTransform.java                          # pure-Java w -> ư transform
 extensions/extension/src/test/java/.../
@@ -84,6 +86,7 @@ Gboard's native decoder reports typing incrementally (usually one appended chara
 `WToURuntime` checks:
 1. The toggle `gboard_vn_telex_w_to_u` in the patched Gboard package's default SharedPreferences (`<package>_preferences`).
 2. That the active keyboard locale is Vietnamese (`vi`) — read from `pea.h` (`ImeDef.f.t()`), falling back to `InputMethodManager`.
+3. The optional `gboard_vn_telex_debug_log` preference: when enabled, native `D ...` diff lines and rewritten `R ...` lines (with tracked raw/display word state) are appended and copied to the clipboard. Passing a large paste through the diff pipeline is ignored by the logger so pasted logs stay intact.
 
 Then `WToUTransform` rewrites the whole current word:
 - standalone `w` → `ư`;
@@ -109,12 +112,12 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew :extensions:extension:testDebugUnitTest
 ```
 
-Output: `patches/build/libs/patches-1.0.10.mpp` (plus `-sources` and `-javadoc` artifacts).
+Output: `patches/build/libs/patches-1.0.11.mpp` (plus `-sources` and `-javadoc` artifacts).
 
 ## Known limitations
 
 - The patch is locked to Gboard `18.8.3.1022711984-release-arm64-v8a`; a Gboard update may break the hook.
-- No custom layout/subtype is added; the toggle lives in the existing Correction & suggestions page.
+- No custom layout/subtype is added; the Telex screen is a standalone top-level entry in Gboard Settings.
 - No English auto-rollback (`we`, `why`, ...); use `ww` or switch to the English keyboard.
 - A few rare sequences may differ from theoretical Telex, for example canceling a tone after a derived `w` such as `wass` (Gboard emits literal `was`; without key history it cannot be distinguished from `w` + `as`).
 - The patch was built, applied to the Gboard APK and verified statically (smali hooks, settings resource, APK signature), but **has not been tested on a physical Android device** in the environment where it was created. Test it on a cloned `GboardWu` install before relying on it.

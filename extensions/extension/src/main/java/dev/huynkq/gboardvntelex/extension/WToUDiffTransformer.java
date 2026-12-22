@@ -39,6 +39,11 @@ public final class WToUDiffTransformer {
     /** Transformed text currently shown in the editor for that word. */
     private String displayWord = "";
 
+    /** Diagnostic snapshot for the optional clipboard debug logger. */
+    public synchronized String debugState() {
+        return "raw=[" + rawWord + "] disp=[" + displayWord + "]";
+    }
+
     public synchronized void reset() {
         rawWord = "";
         displayWord = "";

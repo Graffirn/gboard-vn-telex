@@ -16,15 +16,17 @@ import java.util.Locale;
  * Runtime entry point called from Gboard's InputContextProxy ({@code gcm.B})
  * for every text-field diff.
  *
- * <p>The runtime toggle lives in Gboard's own settings page
- * (Correction &amp; suggestions) and is persisted in the default AndroidX
- * preference file of the (patched) Gboard package. The transform is only
+ * <p>The runtime toggles live in Gboard's own settings page (Telex)
+ * and are persisted in the default AndroidX preference file of the
+ * (patched) Gboard package. The transform is only
  * active while the current keyboard language is Vietnamese; English, VNI and
  * all other layouts pass through untouched.
  */
 public final class WToURuntime {
-    /** Must match the preference key injected into res/xml/setting_correction.xml. */
+    /** Must match the preference keys in the patched Telex settings screen. */
     public static final String PREF_KEY = "gboard_vn_telex_w_to_u";
+    public static final String DEBUG_PREF_KEY = "gboard_vn_telex_debug_log";
+    private static final String DEBUG_HEADER = "Telex debug 1.0.11\n";
 
     private static volatile Context appContext;
     private static volatile Object inputBundle;
@@ -80,14 +82,10 @@ public final class WToURuntime {
             DIFF_TRANSFORMER.reset();
             return;
         }
-        try {
-            if (!isToggleEnabled(context) || !isVietnameseKeyboard(context, inputBundle)) {
-                DIFF_TRANSFORMER.reset();
-                return;
-            }
-        } catch (Throwable ignored) {
-            DIFF_TRANSFORMER.reset();
-            return;
+
+        boolean debug = isDebugEnabled(context);
+        if (!debug) {
+            clearDebugLog();
         }
 
         try {
@@ -109,10 +107,25 @@ public final class WToURuntime {
             String h = (String) diffH.get(diff);
             String i = (String) diffI.get(diff);
             String j = (String) diffJ.get(diff);
-            debugLog("D c=[" + c + "] d=[" + d + "] e=[" + e + "] f=[" + f
-                    + "] g=[" + g + "] h=[" + h + "] i=[" + i + "] j=[" + j + "]");
+
+            if (debug) {
+                debugLog(context, "D c=[" + c + "] d=[" + d + "] e=[" + e + "] f=[" + f
+                        + "] g=[" + g + "] h=[" + h + "] i=[" + i + "] j=[" + j + "]");
+            }
+
+            if (!isToggleEnabled(context) || !isVietnameseKeyboard(context, inputBundle)) {
+                DIFF_TRANSFORMER.reset();
+                if (debug) {
+                    debugLog(context, "S off/non-vi " + DIFF_TRANSFORMER.debugState());
+                }
+                return;
+            }
 
             WToUDiffTransformer.Result result = DIFF_TRANSFORMER.apply(c, d, e, f, g, h, i, j);
+            if (debug) {
+                debugLog(context, "R c=[" + result.c + "] e=[" + result.e + "] mod=" + result.modified
+                        + " " + DIFF_TRANSFORMER.debugState());
+            }
             if (!result.modified) return;
 
             diffC.set(diff, result.c);
@@ -124,24 +137,26 @@ public final class WToURuntime {
         }
     }
 
-
-
     private static final StringBuilder DEBUG_LOG = new StringBuilder();
 
-    private static synchronized void debugLog(String line) {
+    private static synchronized void clearDebugLog() {
+        if (DEBUG_LOG.length() > 0) {
+            DEBUG_LOG.setLength(0);
+        }
+    }
+
+    private static synchronized void debugLog(Context context, String line) {
         if (line == null || line.length() > 160 || line.indexOf('\n') >= 0) return;
         DEBUG_LOG.append(line).append('\n');
         if (DEBUG_LOG.length() > 4000) {
             DEBUG_LOG.delete(0, DEBUG_LOG.length() - 4000);
         }
         try {
-            Context context = appContext;
-            if (context == null) return;
             ClipboardManager clipboard = (ClipboardManager) context.getSystemService(
                     Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
                 clipboard.setPrimaryClip(ClipData.newPlainText(
-                        "w_to_u_debug", "v1.0.10\n" + DEBUG_LOG));
+                        "telex_debug", DEBUG_HEADER + DEBUG_LOG));
             }
         } catch (Throwable ignored) {
         }
@@ -197,6 +212,14 @@ public final class WToURuntime {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    public static boolean isDebugEnabled(Context context) {
+        Context appContext = context.getApplicationContext();
+        if (appContext == null) appContext = context;
+        SharedPreferences preferences = appContext.getSharedPreferences(
+                appContext.getPackageName() + "_preferences", Context.MODE_PRIVATE);
+        return preferences.getBoolean(DEBUG_PREF_KEY, false);
     }
 
     public static boolean isToggleEnabled(Context context) {

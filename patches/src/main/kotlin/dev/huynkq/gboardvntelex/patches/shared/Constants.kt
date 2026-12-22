@@ -14,13 +14,16 @@ object Constants {
      */
     const val GBOARD_VERSION = "18.8.3.1022711984-release-arm64-v8a"
 
-    /** Keep in sync with gradle.properties version; shown in the Gboard toggle summary. */
-    const val PATCH_VERSION = "1.0.10"
+    /** Keep in sync with gradle.properties version; shown on the Telex settings screen. */
+    const val PATCH_VERSION = "1.0.11"
     const val PREF_KEY = "gboard_vn_telex_w_to_u"
+    const val DEBUG_PREF_KEY = "gboard_vn_telex_debug_log"
     const val EXTENSION_CLASS = "Ldev/huynkq/gboardvntelex/extension/WToURuntime;"
     const val PEA_CLASS = "Lpea;"
     const val PEA_CONTEXT_FIELD = "f"
-    const val SETTINGS_XML_PATH = "res/xml/setting_correction.xml"
+    const val SETTINGS_XML_PATH = "res/xml/settings.xml"
+    // Repurposed unused Gboard preference screen for the Telex settings page.
+    const val TELEX_SCREEN_XML_PATH = "res/xml/setting_writing_tools_pi_override.xml"
 
     val COMPATIBILITY_GBOARD = Compatibility(
         name = "Gboard",

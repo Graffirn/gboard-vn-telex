@@ -7,58 +7,106 @@ import app.morphe.patcher.patch.resourcePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import dev.huynkq.gboardvntelex.patches.shared.Constants.COMPATIBILITY_GBOARD
+import dev.huynkq.gboardvntelex.patches.shared.Constants.DEBUG_PREF_KEY
 import dev.huynkq.gboardvntelex.patches.shared.Constants.EXTENSION_CLASS
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PEA_CLASS
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PEA_CONTEXT_FIELD
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PATCH_VERSION
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PREF_KEY
 import dev.huynkq.gboardvntelex.patches.shared.Constants.SETTINGS_XML_PATH
+import dev.huynkq.gboardvntelex.patches.shared.Constants.TELEX_SCREEN_XML_PATH
 import org.w3c.dom.Element
 
 private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
-private const val PREFERENCE_CATEGORY_TAG = "androidx.preference.PreferenceCategory"
 private const val SWITCH_PREFERENCE_TAG = "SwitchPreferenceCompat"
+private const val HEADER_PREFERENCE_TAG =
+    "com.google.android.libraries.inputmethod.settings.widget.HeaderPreference"
+private const val TELEX_FRAGMENT =
+    "com.google.android.apps.inputmethod.latin.preference.WritingToolsPiOverrideSettingsFragment"
+private const val TELEX_HEADER_KEY = "gboard_vn_telex_header"
+private const val TELEX_SCREEN_KEY = "gboard_vn_telex_settings"
+private const val TELEX_VERSION_KEY = "gboard_vn_telex_version"
 
 /**
- * Adds a runtime switch at the bottom of Gboard's existing
- * "Correction & suggestions" page. The switch is a normal AndroidX
- * SwitchPreferenceCompat, so Gboard's own preference fragment persists it in
- * the package's default preference file (`<package>_preferences`), which
- * WToURuntime reads on every composing update.
+ * Adds a top-level "Telex" entry to Gboard Settings (same level as
+ * Correction & suggestions) and replaces an unused Gboard preference screen
+ * with the Telex page: patch version, the w -> ư runtime switch, and a debug
+ * logging switch. The switches are normal AndroidX SwitchPreferenceCompat
+ * entries, so Gboard persists them in the package's default preference file
+ * (`<package>_preferences`), which WToURuntime reads on every diff.
  */
 internal val wToUSettingsResourcePatch = resourcePatch(
-    description = "Adds the Vietnamese Telex 'w to ư' toggle to the bottom of Correction & suggestions.",
+    description = "Adds a top-level Telex settings menu with version, w to ư toggle, and debug logging.",
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)
 
     finalize {
-        document(SETTINGS_XML_PATH).use { document ->
+        document(TELEX_SCREEN_XML_PATH).use { document ->
             val root = document.documentElement
-            val existing = root.getElementsByTagName(SWITCH_PREFERENCE_TAG)
-            for (i in 0 until existing.length) {
-                val node = existing.item(i)
-                if (node is Element && node.androidAttribute("key") == PREF_KEY) {
-                    return@use
-                }
+            while (root.hasChildNodes()) {
+                root.removeChild(root.firstChild)
             }
+            root.setAndroidAttribute("title", "Telex")
+            root.setAndroidAttribute("key", TELEX_SCREEN_KEY)
 
-            val category = document.createElement(PREFERENCE_CATEGORY_TAG)
-            category.setAndroidAttribute("key", "gboard_vn_telex_category")
-            category.setAndroidAttribute("title", "Vietnamese Telex")
+            val version = document.createElement("Preference")
+            version.setAndroidAttribute("key", TELEX_VERSION_KEY)
+            version.setAndroidAttribute("title", "Version")
+            version.setAndroidAttribute("summary", PATCH_VERSION)
+            version.setAndroidAttribute("persistent", "false")
+            version.setAndroidAttribute("selectable", "false")
+            root.appendChild(version)
 
             val toggle = document.createElement(SWITCH_PREFERENCE_TAG)
             toggle.setAndroidAttribute("key", PREF_KEY)
             toggle.setAndroidAttribute("title", "w to ư")
             toggle.setAndroidAttribute(
                 "summary",
-                "Type w alone for ư; type ww for w. Only applies to Vietnamese Telex. Patch v$PATCH_VERSION.",
+                "Type w alone for ư; type ww for w. Only applies to Vietnamese Telex.",
             )
             toggle.setAndroidAttribute("defaultValue", "true")
             toggle.setAndroidAttribute("persistent", "true")
+            root.appendChild(toggle)
 
-            category.appendChild(toggle)
-            // Keep the toggle at the bottom of Correction & suggestions.
-            root.appendChild(category)
+            val debug = document.createElement(SWITCH_PREFERENCE_TAG)
+            debug.setAndroidAttribute("key", DEBUG_PREF_KEY)
+            debug.setAndroidAttribute("title", "Debug logging")
+            debug.setAndroidAttribute(
+                "summary",
+                "Log Gboard text-field diffs to clipboard for troubleshooting.",
+            )
+            debug.setAndroidAttribute("defaultValue", "false")
+            debug.setAndroidAttribute("persistent", "true")
+            root.appendChild(debug)
+        }
+
+        document(SETTINGS_XML_PATH).use { document ->
+            val root = document.documentElement
+            val headers = root.getElementsByTagName(HEADER_PREFERENCE_TAG)
+            var anchor: Element? = null
+            for (i in 0 until headers.length) {
+                val node = headers.item(i)
+                if (node !is Element) continue
+                if (node.androidAttribute("key") == TELEX_HEADER_KEY) {
+                    return@use
+                }
+                if (node.androidAttribute("fragment")?.endsWith(".CorrectionSettingsFragment") == true) {
+                    anchor = node
+                }
+            }
+
+            val header = document.createElement(HEADER_PREFERENCE_TAG)
+            header.setAndroidAttribute("persistent", "false")
+            header.setAndroidAttribute("title", "Telex")
+            header.setAndroidAttribute("key", TELEX_HEADER_KEY)
+            header.setAndroidAttribute("fragment", TELEX_FRAGMENT)
+
+            val anchorNode = anchor
+            if (anchorNode != null) {
+                anchorNode.parentNode.insertBefore(header, anchorNode.nextSibling)
+            } else {
+                root.appendChild(header)
+            }
         }
     }
 }
@@ -79,7 +127,7 @@ internal val wToUSettingsResourcePatch = resourcePatch(
 @Suppress("unused")
 val gboardVietnameseTelexWToUPatch = bytecodePatch(
     name = "Vietnamese Telex: w → ư",
-    description = "Adds a runtime switch in Gboard Settings → Correction & suggestions. " +
+    description = "Adds a Telex menu in Gboard Settings with a runtime switch for w → ư. " +
         "When enabled for Vietnamese Telex, a standalone w types ư and ww types a literal w, " +
         "while preserving Gboard's normal Telex rules (uw → ư, ow → ơ, aw → ă, tones, ...). " +
         "Targets the same Gboard version as GboardWu 5.1.x. For a safe side-by-side install, " +
