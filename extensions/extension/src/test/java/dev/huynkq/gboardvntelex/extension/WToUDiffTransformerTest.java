@@ -62,20 +62,18 @@ public final class WToUDiffTransformerTest {
         assertEquals("uw", type("uww"));
     }
 
-    @Test public void backspaceUsesTrackedRawWord() {
+    @Test public void backspaceDeletesOneVisibleCharacter() {
         Simulator simulator = new Simulator();
         simulator.typeRaw("hwongw");
         assertEquals("hương", simulator.editor.toString());
 
-        // Native decoder removes the raw final w from its own word.
+        // Native decoder removes the raw final w from its own word, but the
+        // visible word must lose its last visible character (g).
         simulator.diff("w", "");
-        assertEquals("hưong", simulator.editor.toString());
+        assertEquals("hươn", simulator.editor.toString());
 
         simulator.diff("g", "");
-        assertEquals("hưon", simulator.editor.toString());
-
-        simulator.typeRaw("gw");
-        assertEquals("hương", simulator.editor.toString());
+        assertEquals("hươ", simulator.editor.toString());
     }
 
     @Test public void emptyDiffResetsClearedWord() {
@@ -96,6 +94,55 @@ public final class WToUDiffTransformerTest {
         assertEquals("tư", simulator.editor.toString());
         // The cleared word must not leak its old w-history into the retyped word.
         assertEquals("tư", WToUTransform.transform("tw"));
+    }
+
+    @Test public void backspaceDeletesVisibleCodePointNotHiddenTelexKey() {
+        Simulator simulator = new Simulator();
+        simulator.typeRaw("hws");
+        assertEquals("hứ", simulator.editor.toString());
+
+        // Native backspace removes the raw tone key s; the visible char ứ must go.
+        simulator.diff("s", "");
+        assertEquals("h", simulator.editor.toString());
+
+        simulator.typeRaw("ws");
+        assertEquals("hứ", simulator.editor.toString());
+    }
+
+    @Test public void backspaceAfterZCancelsVisibleChar() {
+        Simulator simulator = new Simulator();
+        simulator.typeRaw("hws");
+        simulator.diff("", "z");
+        assertEquals("hư", simulator.editor.toString());
+
+        simulator.diff("z", "");
+        assertEquals("h", simulator.editor.toString());
+
+        // Extra native backspaces removing hidden raw keys must not delete
+        // unrelated text once the displayed word is empty.
+        simulator.diff("s", "");
+        assertEquals("", simulator.editor.toString());
+        simulator.diff("w", "");
+        assertEquals("", simulator.editor.toString());
+    }
+
+    @Test public void backspacePreservesDoubleWEscapeHistory() {
+        Simulator simulator = new Simulator();
+        simulator.typeRaw("ww");
+        assertEquals("w", simulator.editor.toString());
+        simulator.typeRaw("a");
+        assertEquals("wa", simulator.editor.toString());
+
+        simulator.diff("a", "");
+        assertEquals("w", simulator.editor.toString());
+        simulator.typeRaw("a");
+        assertEquals("wa", simulator.editor.toString());
+
+        simulator.diff("a", "");
+        simulator.diff("w", "");
+        assertEquals("", simulator.editor.toString());
+        simulator.typeRaw("a");
+        assertEquals("a", simulator.editor.toString());
     }
 
     @Test public void spaceResetsWordState() {

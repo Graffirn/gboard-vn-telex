@@ -7,7 +7,7 @@ Repo: https://github.com/Graffirn/gboard-vn-telex
 - No fork of GboardWu; apply it in the same patching pass with GboardWu's base patches.
 - Targets the same Gboard version as GboardWu 5.1.x: **`18.8.3.1022711984-release-arm64-v8a`**.
 - Adds a **Telex** entry at the bottom of the Gboard Settings homepage (next to GboardWu's **Patches** entry when that is installed), opening a Telex screen with:
-  - **Version** showing the patch version, e.g. `1.0.13`;
+  - **Version** showing the patch version, e.g. `1.0.14`;
   - **w to ư** toggle (enabled by default; turning it off restores stock Gboard Telex behavior);
   - **Debug logging** toggle (off by default; logs Gboard text-field diffs to the clipboard for troubleshooting).
 
@@ -35,14 +35,14 @@ English auto-rollback (`we`, `why`, ...) is out of scope: when typing English on
 - A clean, stock Gboard APK for **`18.8.3.1022711984-release-arm64-v8a`** (for example the arm64-v8a APK from APKMirror/APKPure; the APK tested here has SHA-256 `d328f3d6a73651af9db543ae278123da9f35ff481d7dafb83cdd82b4ac092f3b`).
 - [Morphe Manager](https://github.com/MorpheApp/morphe-documentation) on Android, or Morphe Desktop/CLI on a computer.
 - The **GboardWu** patch source (`https://github.com/jasonwu1994/Gboard-patches`, release `5.1.0`).
-- This project's patch file: `patches-1.0.13.mpp` (built into `patches/build/libs/`; a prebuilt copy is tracked at `dist/patches-1.0.13.mpp`).
+- This project's patch file: `patches-1.0.14.mpp` (built into `patches/build/libs/`; a prebuilt copy is tracked at `dist/patches-1.0.14.mpp`).
 
 ## How to patch
 
 Patch **once, on a clean stock Gboard APK**, selecting patches from both sources:
 
 1. Add the GboardWu source in Morphe Manager and load `patches-5.1.0.mpp`.
-2. Load this project's `patches-1.0.13.mpp`, or add this GitHub repo (`https://github.com/Graffirn/gboard-vn-telex`) directly as a Morphe source.
+2. Load this project's `patches-1.0.14.mpp`, or add this GitHub repo (`https://github.com/Graffirn/gboard-vn-telex`) directly as a Morphe source.
 3. On the clean Gboard APK, select at minimum:
    - GboardWu → **Package Rename** (to install side by side; defaults to `GboardWu` / `dev.jason.com.google.android.inputmethod.latin`)
    - GboardWu → **Add Gboard Signature Bypass**
@@ -56,7 +56,7 @@ With Morphe CLI:
 java -Xmx6g -jar morphe-desktop-2.8.0-all.jar patch \
   -p gboardwu-5.1.0.mpp --exclusive \
      -e "Package Rename" -e "Add Gboard Signature Bypass" \
-  -p dist/patches-1.0.13.mpp -e "Vietnamese Telex: w → ư" \
+  -p dist/patches-1.0.14.mpp -e "Vietnamese Telex: w → ư" \
   -o gboard-patched.apk \
   gboard-18.8.3.1022711984-release-arm64-v8a.apk
 ```
@@ -112,7 +112,7 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew :extensions:extension:testDebugUnitTest
 ```
 
-Output: `patches/build/libs/patches-1.0.13.mpp` (plus `-sources` and `-javadoc` artifacts).
+Output: `patches/build/libs/patches-1.0.14.mpp` (plus `-sources` and `-javadoc` artifacts).
 
 ## Known limitations
 

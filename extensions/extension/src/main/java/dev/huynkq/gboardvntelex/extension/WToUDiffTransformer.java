@@ -92,11 +92,23 @@ public final class WToUDiffTransformer {
                 reset();
                 return passThrough(c, d, e, g);
             }
-            if (!isLetters(c) || !rawWord.endsWith(c)) {
+            if (!isLetters(c) || c.codePointCount(0, c.length()) != 1) {
                 reset();
                 return passThrough(c, d, e, g);
             }
-            return rewrite(c, d, e, g, rawWord.substring(0, rawWord.length() - c.length()));
+            // Backspace: delete one visible Unicode code point from the
+            // displayed word, even when the native diff removed an invisible
+            // Telex key (tone key, z, w in a ww escape, ...). Then recover the
+            // matching raw prefix so future typing keeps the same Telex state.
+            String oldDisplay = displayWord;
+            String newDisplay = removeLastCodePoint(oldDisplay);
+            rawWord = matchingRawPrefix(rawWord, newDisplay);
+            displayWord = newDisplay;
+            int prefix = commonPrefixLength(oldDisplay, newDisplay);
+            String newC = oldDisplay.substring(prefix);
+            String newE = newDisplay.substring(prefix);
+            boolean modified = !newC.equals(c) || !newE.equals(e);
+            return new Result(newC, d, newE, g, modified);
         }
 
         // A space, punctuation, emoji or mixed text ends the tracked word.
@@ -122,6 +134,25 @@ public final class WToUDiffTransformer {
 
         String base = rawWord.substring(0, rawWord.length() - c.length());
         return rewrite(c, d, e, g, base + e);
+    }
+
+    private static String removeLastCodePoint(String value) {
+        if (value.isEmpty()) return "";
+        int end = value.offsetByCodePoints(0, value.codePointCount(0, value.length()) - 1);
+        return value.substring(0, end);
+    }
+
+    private static String matchingRawPrefix(String oldRawWord, String targetDisplay) {
+        if (targetDisplay.isEmpty()) return "";
+        // Prefer the longest raw prefix whose transform equals the visible
+        // word; this preserves escape history such as ww -> w.
+        for (int length = oldRawWord.length(); length > 0; length--) {
+            String prefix = oldRawWord.substring(0, length);
+            if (WToUTransform.transform(prefix).equals(targetDisplay)) {
+                return prefix;
+            }
+        }
+        return targetDisplay;
     }
 
     private Result rewrite(String originalC, String d, String originalE, String g, String newRawWord) {
