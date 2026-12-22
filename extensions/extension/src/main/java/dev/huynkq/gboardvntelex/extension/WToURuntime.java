@@ -26,7 +26,7 @@ public final class WToURuntime {
     /** Must match the preference keys in the patched Telex settings screen. */
     public static final String PREF_KEY = "gboard_vn_telex_w_to_u";
     public static final String DEBUG_PREF_KEY = "gboard_vn_telex_debug_log";
-    private static final String DEBUG_HEADER = "Telex debug 1.0.15\n";
+    private static final String DEBUG_HEADER = "Telex debug 1.0.16\n";
 
     private static volatile Context appContext;
     private static volatile Object inputBundle;
@@ -97,8 +97,16 @@ public final class WToURuntime {
         }
 
         boolean debug = isDebugEnabled(context);
-        if (!debug && debugLogHasContent) {
-            clearDebugLog();
+        if (!debug) {
+            if (debugLogHasContent) {
+                clearDebugLog();
+            }
+            // Fast off path: when the toggle is off (or the keyboard is not
+            // Vietnamese), skip reflection/field extraction and all text work.
+            if (!isToggleEnabled(context) || !isVietnameseKeyboard(context, inputBundle)) {
+                DIFF_TRANSFORMER.reset();
+                return;
+            }
         }
 
         try {
