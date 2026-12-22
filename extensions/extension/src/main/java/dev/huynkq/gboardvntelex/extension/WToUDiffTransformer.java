@@ -34,18 +34,24 @@ public final class WToUDiffTransformer {
         }
     }
 
-    /** Native decoder text of the word currently being typed. */
+    /**
+     * Logical raw keys used to drive WToUTransform (resynced on backspace so
+     * hidden Telex keys do not leak into future typing).
+     */
     private String rawWord = "";
+    /** Exact native decoder word state, used to detect backspace scope. */
+    private String nativeRaw = "";
     /** Transformed text currently shown in the editor for that word. */
     private String displayWord = "";
 
     /** Diagnostic snapshot for the optional clipboard debug logger. */
     public synchronized String debugState() {
-        return "raw=[" + rawWord + "] disp=[" + displayWord + "]";
+        return "raw=[" + rawWord + "] nat=[" + nativeRaw + "] disp=[" + displayWord + "]";
     }
 
     public synchronized void reset() {
         rawWord = "";
+        nativeRaw = "";
         displayWord = "";
     }
 
@@ -96,6 +102,14 @@ public final class WToUDiffTransformer {
                 reset();
                 return passThrough(c, d, e, g);
             }
+            // If this deletion is not from the tracked native word (for
+            // example backspacing into previously committed text after a
+            // space), pass the native deletion through untouched.
+            if (nativeRaw.isEmpty() || !nativeRaw.endsWith(c)) {
+                reset();
+                return passThrough(c, d, e, g);
+            }
+            nativeRaw = nativeRaw.substring(0, nativeRaw.length() - c.length());
             // Backspace: delete one visible Unicode code point from the
             // displayed word, even when the native diff removed an invisible
             // Telex key (tone key, z, w in a ww escape, ...). Then recover the
@@ -130,6 +144,16 @@ public final class WToUDiffTransformer {
         if (e.length() > rawWord.length() + 2) {
             reset();
             return passThrough(c, d, e, g);
+        }
+
+        // Track the exact native word so a later backspace can tell whether it
+        // removes an active raw key or committed text outside this word.
+        if (!c.isEmpty() && nativeRaw.endsWith(c)) {
+            nativeRaw = nativeRaw.substring(0, nativeRaw.length() - c.length()) + e;
+        } else if (c.isEmpty()) {
+            nativeRaw = nativeRaw + e;
+        } else {
+            nativeRaw = e;
         }
 
         String base = rawWord.substring(0, rawWord.length() - c.length());

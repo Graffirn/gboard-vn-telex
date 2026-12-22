@@ -76,6 +76,32 @@ public final class WToUDiffTransformerTest {
         assertEquals("hươ", simulator.editor.toString());
     }
 
+    @Test public void backspaceIntoCommittedTextPassesNativeDeletionThrough() {
+        Simulator simulator = new Simulator();
+        simulator.typeRaw("chi");
+        simulator.diff("i", "ỉ");
+        assertEquals("chỉ", simulator.editor.toString());
+        simulator.diff("", " ");
+        assertEquals("chỉ ", simulator.editor.toString());
+
+        // Delete the space, then backspace into the committed word: the native
+        // deletion must not be suppressed by the empty tracked-word state.
+        WToUDiffTransformer.Result spaceDel = simulator.diff(" ", "");
+        assertFalse(spaceDel.modified);
+        assertEquals("chỉ", simulator.editor.toString());
+
+        WToUDiffTransformer.Result charDel = simulator.diff("ỉ", "");
+        assertFalse(charDel.modified);
+        assertEquals("ch", simulator.editor.toString());
+
+        simulator.diff("h", "");
+        simulator.diff("c", "");
+        assertEquals("", simulator.editor.toString());
+
+        simulator.typeRaw("tw");
+        assertEquals("tư", simulator.editor.toString());
+    }
+
     @Test public void emptyDiffResetsClearedWord() {
         Simulator simulator = new Simulator();
         simulator.typeRaw("thu");
