@@ -101,6 +101,7 @@ internal val wToUSettingsResourcePatch = resourcePatch(
                 header.setAndroidAttribute("title", "Telex")
                 header.setAndroidAttribute("key", TELEX_HEADER_KEY)
                 header.setAndroidAttribute("fragment", TELEX_FRAGMENT)
+                copyExistingIcon(header, root)
 
                 val childElements = (0 until root.childNodes.length)
                     .map { root.childNodes.item(it) }
@@ -270,4 +271,25 @@ private fun BytecodePatchContext.injectInputStartReset() {
         0,
         "invoke-static {}, $EXTENSION_CLASS->resetWordState()V",
     )
+}
+
+private fun copyExistingIcon(header: Element, root: Element) {
+    // Prefer the Correction & suggestions icon, otherwise any existing icon,
+    // so the bottom Telex row aligns with the other settings rows.
+    val all = root.getElementsByTagName("*")
+    var fallback: String? = null
+    for (i in 0 until all.length) {
+        val element = all.item(i) as? Element ?: continue
+        val icon = element.androidAttribute("icon")?.takeIf { it.isNotBlank() } ?: continue
+        if (element.androidAttribute("fragment")?.endsWith(".CorrectionSettingsFragment") == true) {
+            header.setAndroidAttribute("icon", icon)
+            return
+        }
+        if (fallback == null && element.tagName == HEADER_PREFERENCE_TAG) {
+            fallback = icon
+        }
+    }
+    if (fallback != null) {
+        header.setAndroidAttribute("icon", fallback)
+    }
 }

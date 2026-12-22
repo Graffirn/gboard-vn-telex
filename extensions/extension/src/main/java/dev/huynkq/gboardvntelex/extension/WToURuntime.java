@@ -26,7 +26,7 @@ public final class WToURuntime {
     /** Must match the preference keys in the patched Telex settings screen. */
     public static final String PREF_KEY = "gboard_vn_telex_w_to_u";
     public static final String DEBUG_PREF_KEY = "gboard_vn_telex_debug_log";
-    private static final String DEBUG_HEADER = "Telex debug 1.0.12\n";
+    private static final String DEBUG_HEADER = "Telex debug 1.0.13\n";
 
     private static volatile Context appContext;
     private static volatile Object inputBundle;
@@ -215,19 +215,68 @@ public final class WToURuntime {
     }
 
     public static boolean isDebugEnabled(Context context) {
-        Context appContext = context.getApplicationContext();
-        if (appContext == null) appContext = context;
-        SharedPreferences preferences = appContext.getSharedPreferences(
-                appContext.getPackageName() + "_preferences", Context.MODE_PRIVATE);
-        return preferences.getBoolean(DEBUG_PREF_KEY, false);
+        return readStockBoolean(context, DEBUG_PREF_KEY, false);
     }
 
     public static boolean isToggleEnabled(Context context) {
-        Context appContext = context.getApplicationContext();
-        if (appContext == null) appContext = context;
-        SharedPreferences preferences = appContext.getSharedPreferences(
-                appContext.getPackageName() + "_preferences", Context.MODE_PRIVATE);
-        return preferences.getBoolean(PREF_KEY, true);
+        return readStockBoolean(context, PREF_KEY, true);
+    }
+
+    /**
+     * Gboard's InputBundle may hold a device-protected context while the
+     * Settings UI writes preferences through its own (credential-protected)
+     * context, or vice versa. Check both storage areas and use whichever
+     * actually contains the key.
+     */
+    private static boolean readStockBoolean(Context context, String key, boolean defaultValue) {
+        try {
+            Context appContext = context.getApplicationContext();
+            if (appContext == null) appContext = context;
+            String prefFile = appContext.getPackageName() + "_preferences";
+
+            Context deviceContext = null;
+            Context credentialContext = null;
+            if (Build.VERSION.SDK_INT >= 24) {
+                if (appContext.isDeviceProtectedStorage()) {
+                    deviceContext = appContext;
+                    credentialContext = createCredentialProtectedContext(appContext);
+                } else {
+                    deviceContext = appContext.createDeviceProtectedStorageContext();
+                    credentialContext = appContext;
+                }
+            } else {
+                deviceContext = appContext;
+                credentialContext = appContext;
+            }
+
+            if (deviceContext != null) {
+                SharedPreferences devicePreferences = deviceContext.getSharedPreferences(
+                        prefFile, Context.MODE_PRIVATE);
+                if (devicePreferences.contains(key)) {
+                    return devicePreferences.getBoolean(key, defaultValue);
+                }
+            }
+            if (credentialContext != null) {
+                SharedPreferences credentialPreferences = credentialContext.getSharedPreferences(
+                        prefFile, Context.MODE_PRIVATE);
+                if (credentialPreferences.contains(key)) {
+                    return credentialPreferences.getBoolean(key, defaultValue);
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fall through to the default value.
+        }
+        return defaultValue;
+    }
+
+    private static Context createCredentialProtectedContext(Context context) {
+        try {
+            Method method = Context.class.getMethod("createCredentialProtectedStorageContext");
+            Object result = method.invoke(context);
+            return result instanceof Context ? (Context) result : context;
+        } catch (Throwable ignored) {
+            return context;
+        }
     }
 
     /**
