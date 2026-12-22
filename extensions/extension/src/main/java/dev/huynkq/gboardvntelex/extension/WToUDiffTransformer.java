@@ -144,9 +144,12 @@ public final class WToUDiffTransformer {
 
     private static String matchingRawPrefix(String oldRawWord, String targetDisplay) {
         if (targetDisplay.isEmpty()) return "";
-        // Prefer the longest raw prefix whose transform equals the visible
-        // word; this preserves escape history such as ww -> w.
-        for (int length = oldRawWord.length(); length > 0; length--) {
+        // A transform never produces more code points than its input, so start
+        // at the visible length and try the shortest matching raw prefix first.
+        // This keeps escape history such as ww -> w without testing every
+        // longer prefix during repeated backspaces.
+        int start = Math.min(targetDisplay.length(), oldRawWord.length());
+        for (int length = start; length <= oldRawWord.length(); length++) {
             String prefix = oldRawWord.substring(0, length);
             if (WToUTransform.transform(prefix).equals(targetDisplay)) {
                 return prefix;

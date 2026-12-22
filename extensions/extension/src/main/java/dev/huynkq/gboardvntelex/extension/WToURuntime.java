@@ -26,11 +26,18 @@ public final class WToURuntime {
     /** Must match the preference keys in the patched Telex settings screen. */
     public static final String PREF_KEY = "gboard_vn_telex_w_to_u";
     public static final String DEBUG_PREF_KEY = "gboard_vn_telex_debug_log";
-    private static final String DEBUG_HEADER = "Telex debug 1.0.14\n";
+    private static final String DEBUG_HEADER = "Telex debug 1.0.15\n";
 
     private static volatile Context appContext;
     private static volatile Object inputBundle;
     private static final WToUDiffTransformer DIFF_TRANSFORMER = new WToUDiffTransformer();
+
+    private static volatile boolean prefsResolved;
+    private static volatile SharedPreferences devicePreferences;
+    private static volatile SharedPreferences credentialPreferences;
+    private static volatile boolean debugLogHasContent;
+    private static volatile long localeCheckedAtNanos;
+    private static volatile boolean localeVietnamese;
 
     private static volatile boolean fieldsResolved;
     private static volatile Field zdzDiffField;
@@ -57,7 +64,13 @@ public final class WToURuntime {
                 Context application = context.getApplicationContext();
                 appContext = application != null ? application : context;
             }
-            if (pea != null) inputBundle = pea;
+            if (pea != null) {
+                if (inputBundle != pea) {
+                    localeCheckedAtNanos = 0L;
+                }
+                inputBundle = pea;
+            }
+            if (appContext != null) resolvePreferences(appContext);
         } catch (Throwable ignored) {
             // Keep the previous values; transformTextFieldDiff() is fail-open.
         }
@@ -84,12 +97,19 @@ public final class WToURuntime {
         }
 
         boolean debug = isDebugEnabled(context);
-        if (!debug) {
+        if (!debug && debugLogHasContent) {
             clearDebugLog();
         }
 
         try {
-            if (zdz == null || !resolveFields(zdz.getClass())) {
+            if (zdz == null) {
+                DIFF_TRANSFORMER.reset();
+                return;
+            }
+            if (!fieldsResolved) {
+                resolveFields(zdz.getClass());
+            }
+            if (zdzDiffField == null) {
                 DIFF_TRANSFORMER.reset();
                 return;
             }
@@ -143,11 +163,13 @@ public final class WToURuntime {
         if (DEBUG_LOG.length() > 0) {
             DEBUG_LOG.setLength(0);
         }
+        debugLogHasContent = false;
     }
 
     private static synchronized void debugLog(Context context, String line) {
         if (line == null || line.length() > 160 || line.indexOf('\n') >= 0) return;
         DEBUG_LOG.append(line).append('\n');
+        debugLogHasContent = true;
         if (DEBUG_LOG.length() > 4000) {
             DEBUG_LOG.delete(0, DEBUG_LOG.length() - 4000);
         }
@@ -228,40 +250,55 @@ public final class WToURuntime {
      * context, or vice versa. Check both storage areas and use whichever
      * actually contains the key.
      */
-    private static boolean readStockBoolean(Context context, String key, boolean defaultValue) {
-        try {
-            Context appContext = context.getApplicationContext();
-            if (appContext == null) appContext = context;
-            String prefFile = appContext.getPackageName() + "_preferences";
+    private static void resolvePreferences(Context context) {
+        if (prefsResolved) return;
+        synchronized (WToURuntime.class) {
+            if (prefsResolved) return;
+            try {
+                Context appContext = context.getApplicationContext();
+                if (appContext == null) appContext = context;
+                String prefFile = appContext.getPackageName() + "_preferences";
 
-            Context deviceContext = null;
-            Context credentialContext = null;
-            if (Build.VERSION.SDK_INT >= 24) {
-                if (appContext.isDeviceProtectedStorage()) {
-                    deviceContext = appContext;
-                    credentialContext = createCredentialProtectedContext(appContext);
+                Context deviceContext;
+                Context credentialContext;
+                if (Build.VERSION.SDK_INT >= 24) {
+                    if (appContext.isDeviceProtectedStorage()) {
+                        deviceContext = appContext;
+                        credentialContext = createCredentialProtectedContext(appContext);
+                    } else {
+                        deviceContext = appContext.createDeviceProtectedStorageContext();
+                        credentialContext = appContext;
+                    }
                 } else {
-                    deviceContext = appContext.createDeviceProtectedStorageContext();
+                    deviceContext = appContext;
                     credentialContext = appContext;
                 }
-            } else {
-                deviceContext = appContext;
-                credentialContext = appContext;
+                if (deviceContext != null) {
+                    devicePreferences = deviceContext.getSharedPreferences(
+                            prefFile, Context.MODE_PRIVATE);
+                }
+                if (credentialContext != null) {
+                    credentialPreferences = credentialContext.getSharedPreferences(
+                            prefFile, Context.MODE_PRIVATE);
+                }
+            } catch (Throwable ignored) {
+                devicePreferences = null;
+                credentialPreferences = null;
             }
+            prefsResolved = true;
+        }
+    }
 
-            if (deviceContext != null) {
-                SharedPreferences devicePreferences = deviceContext.getSharedPreferences(
-                        prefFile, Context.MODE_PRIVATE);
-                if (devicePreferences.contains(key)) {
-                    return devicePreferences.getBoolean(key, defaultValue);
-                }
+    private static boolean readStockBoolean(Context context, String key, boolean defaultValue) {
+        try {
+            resolvePreferences(context);
+            SharedPreferences device = devicePreferences;
+            if (device != null && device.contains(key)) {
+                return device.getBoolean(key, defaultValue);
             }
-            if (credentialContext != null) {
-                SharedPreferences credentialPreferences = credentialContext.getSharedPreferences(
-                        prefFile, Context.MODE_PRIVATE);
-                if (credentialPreferences.contains(key)) {
-                    return credentialPreferences.getBoolean(key, defaultValue);
-                }
+            SharedPreferences credential = credentialPreferences;
+            if (credential != null && credential.contains(key)) {
+                return credential.getBoolean(key, defaultValue);
             }
         } catch (Throwable ignored) {
             // Fall through to the default value.
@@ -285,6 +322,18 @@ public final class WToURuntime {
      * older releases). If neither can be read, leave the text unchanged.
      */
     private static boolean isVietnameseKeyboard(Context context, Object pea) {
+        long now = System.nanoTime();
+        long checked = localeCheckedAtNanos;
+        if (checked != 0L && now - checked < 250_000_000L) {
+            return localeVietnamese;
+        }
+        boolean result = isVietnameseKeyboardUncached(context, pea);
+        localeVietnamese = result;
+        localeCheckedAtNanos = now;
+        return result;
+    }
+
+    private static boolean isVietnameseKeyboardUncached(Context context, Object pea) {
         if (Build.VERSION.SDK_INT >= 28) {
             try {
                 InputMethodManager imm = (InputMethodManager) context.getSystemService(
