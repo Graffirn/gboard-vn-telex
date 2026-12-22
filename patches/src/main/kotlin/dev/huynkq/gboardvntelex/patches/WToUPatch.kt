@@ -101,6 +101,7 @@ val gboardVietnameseTelexWToUPatch = bytecodePatch(
         injectCapture(peaClass, "v", listOf("Ljava/lang/CharSequence;", "I", "Z"))
         injectCapture(peaClass, "C", listOf("I", "I", "Ljava/lang/CharSequence;", "Z", "Z"))
         injectPeaConstructorCapture(peaClass)
+        injectInputStartReset()
 
         // Rewrite the incremental text-field diff in InputContextProxy.B using
         // whole-word state, before Gboard computes the InputConnection delta.
@@ -195,4 +196,21 @@ private fun Element.androidAttribute(localName: String): String? {
 
 private fun Element.setAndroidAttribute(localName: String, value: String) {
     setAttributeNS(ANDROID_NS, "android:$localName", value)
+}
+
+private fun BytecodePatchContext.injectInputStartReset() {
+    val owner = mutableClassDefBy("Lpfw;")
+    val method = findMethod(
+        owner,
+        "Lpfw;",
+        "j",
+        listOf("Landroid/content/Context;", "Landroid/view/inputmethod/EditorInfo;", "Z"),
+    )
+    val implementation = method.implementation
+        ?: error("Gboard target mismatch: Lpfw;->j has no bytecode")
+    if (implementation.instructions.any { it.toString().contains("resetWordState") }) return
+    method.addInstructions(
+        0,
+        "invoke-static {}, $EXTENSION_CLASS->resetWordState()V",
+    )
 }

@@ -59,6 +59,11 @@ public final class WToURuntime {
         }
     }
 
+    /** Clears the tracked word when Gboard starts input on a new editor/field. */
+    public static void resetWordState() {
+        DIFF_TRANSFORMER.reset();
+    }
+
     /**
      * Called at the entry of {@code gcm.B(Lzdz;JLqjx;)V} before Gboard reads
      * the text diff. Mutates the diff's zgx string fields in place when the
