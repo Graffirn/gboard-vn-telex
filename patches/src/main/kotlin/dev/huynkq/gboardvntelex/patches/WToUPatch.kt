@@ -13,6 +13,7 @@ import dev.huynkq.gboardvntelex.patches.shared.Constants.PEA_CLASS
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PEA_CONTEXT_FIELD
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PATCH_VERSION
 import dev.huynkq.gboardvntelex.patches.shared.Constants.PREF_KEY
+import dev.huynkq.gboardvntelex.patches.shared.Constants.SETTINGS_LEGACY_XML_PATH
 import dev.huynkq.gboardvntelex.patches.shared.Constants.SETTINGS_XML_PATH
 import dev.huynkq.gboardvntelex.patches.shared.Constants.TELEX_SCREEN_XML_PATH
 import org.w3c.dom.Element
@@ -26,6 +27,7 @@ private const val TELEX_FRAGMENT =
 private const val TELEX_HEADER_KEY = "gboard_vn_telex_header"
 private const val TELEX_SCREEN_KEY = "gboard_vn_telex_settings"
 private const val TELEX_VERSION_KEY = "gboard_vn_telex_version"
+private const val FOOTER_PREFERENCE_TAG = "com.android.settingslib.widget.FooterPreference"
 
 /**
  * Adds a top-level "Telex" entry to Gboard Settings (same level as
@@ -80,32 +82,39 @@ internal val wToUSettingsResourcePatch = resourcePatch(
             root.appendChild(debug)
         }
 
-        document(SETTINGS_XML_PATH).use { document ->
-            val root = document.documentElement
-            val headers = root.getElementsByTagName(HEADER_PREFERENCE_TAG)
-            var anchor: Element? = null
-            for (i in 0 until headers.length) {
-                val node = headers.item(i)
-                if (node !is Element) continue
-                if (node.androidAttribute("key") == TELEX_HEADER_KEY) {
-                    return@use
+        // Place Telex at the bottom of both the modern and legacy settings
+        // homepages, alongside whichever patches (for example GboardWu's
+        // "Patches" entry) were already appended there.
+        listOf(SETTINGS_XML_PATH, SETTINGS_LEGACY_XML_PATH).forEach { settingsPath ->
+            document(settingsPath).use { document ->
+                val root = document.documentElement
+                val headers = root.getElementsByTagName(HEADER_PREFERENCE_TAG)
+                for (i in 0 until headers.length) {
+                    val node = headers.item(i)
+                    if (node is Element && node.androidAttribute("key") == TELEX_HEADER_KEY) {
+                        return@use
+                    }
                 }
-                if (node.androidAttribute("fragment")?.endsWith(".CorrectionSettingsFragment") == true) {
-                    anchor = node
+
+                val header = document.createElement(HEADER_PREFERENCE_TAG)
+                header.setAndroidAttribute("persistent", "false")
+                header.setAndroidAttribute("title", "Telex")
+                header.setAndroidAttribute("key", TELEX_HEADER_KEY)
+                header.setAndroidAttribute("fragment", TELEX_FRAGMENT)
+
+                val childElements = (0 until root.childNodes.length)
+                    .map { root.childNodes.item(it) }
+                    .filterIsInstance<Element>()
+                val footer = childElements
+                    .firstOrNull { it.tagName == FOOTER_PREFERENCE_TAG }
+                // Insert at the very bottom, after the last category (and after
+                // entries other patches append there, such as GboardWu's
+                // "Patches" row) but before the footer.
+                if (footer != null) {
+                    root.insertBefore(header, footer)
+                } else {
+                    root.appendChild(header)
                 }
-            }
-
-            val header = document.createElement(HEADER_PREFERENCE_TAG)
-            header.setAndroidAttribute("persistent", "false")
-            header.setAndroidAttribute("title", "Telex")
-            header.setAndroidAttribute("key", TELEX_HEADER_KEY)
-            header.setAndroidAttribute("fragment", TELEX_FRAGMENT)
-
-            val anchorNode = anchor
-            if (anchorNode != null) {
-                anchorNode.parentNode.insertBefore(header, anchorNode.nextSibling)
-            } else {
-                root.appendChild(header)
             }
         }
     }
