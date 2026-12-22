@@ -26,7 +26,7 @@ public final class WToURuntime {
     /** Must match the preference keys in the patched Telex settings screen. */
     public static final String PREF_KEY = "gboard_vn_telex_w_to_u";
     public static final String DEBUG_PREF_KEY = "gboard_vn_telex_debug_log";
-    private static final String DEBUG_HEADER = "Telex debug 1.0.16\n";
+    private static final String DEBUG_HEADER = "Telex debug 1.0.17\n";
 
     private static volatile Context appContext;
     private static volatile Object inputBundle;
@@ -36,8 +36,18 @@ public final class WToURuntime {
     private static volatile SharedPreferences devicePreferences;
     private static volatile SharedPreferences credentialPreferences;
     private static volatile boolean debugLogHasContent;
-    private static volatile long localeCheckedAtNanos;
-    private static volatile boolean localeVietnamese;
+    private static volatile boolean toggleEnabledCache = true;
+    private static volatile boolean debugEnabledCache = false;
+    private static volatile Object localePeaCache;
+    private static volatile boolean localeCacheResolved;
+    private static volatile boolean localeVietnameseCache;
+    private static final SharedPreferences.OnSharedPreferenceChangeListener PREFS_LISTENER =
+            new SharedPreferences.OnSharedPreferenceChangeListener() {
+                @Override
+                public void onSharedPreferenceChanged(SharedPreferences preferences, String key) {
+                    refreshCachedSettings();
+                }
+            };
 
     private static volatile boolean fieldsResolved;
     private static volatile Field zdzDiffField;
@@ -64,12 +74,7 @@ public final class WToURuntime {
                 Context application = context.getApplicationContext();
                 appContext = application != null ? application : context;
             }
-            if (pea != null) {
-                if (inputBundle != pea) {
-                    localeCheckedAtNanos = 0L;
-                }
-                inputBundle = pea;
-            }
+            if (pea != null) inputBundle = pea;
             if (appContext != null) resolvePreferences(appContext);
         } catch (Throwable ignored) {
             // Keep the previous values; transformTextFieldDiff() is fail-open.
@@ -128,8 +133,14 @@ public final class WToURuntime {
             }
 
             String c = (String) diffC.get(diff);
-            String d = (String) diffD.get(diff);
             String e = (String) diffE.get(diff);
+            if (!debug && c.isEmpty() && e.isEmpty()) {
+                // All-empty/hidden-only diff: reset without reading the other
+                // fields via reflection (common on backspace of cleared words).
+                DIFF_TRANSFORMER.reset();
+                return;
+            }
+            String d = (String) diffD.get(diff);
             String f = (String) diffF.get(diff);
             String g = (String) diffG.get(diff);
             String h = (String) diffH.get(diff);
@@ -245,11 +256,13 @@ public final class WToURuntime {
     }
 
     public static boolean isDebugEnabled(Context context) {
-        return readStockBoolean(context, DEBUG_PREF_KEY, false);
+        resolvePreferences(context);
+        return debugEnabledCache;
     }
 
     public static boolean isToggleEnabled(Context context) {
-        return readStockBoolean(context, PREF_KEY, true);
+        resolvePreferences(context);
+        return toggleEnabledCache;
     }
 
     /**
@@ -289,27 +302,40 @@ public final class WToURuntime {
                     credentialPreferences = credentialContext.getSharedPreferences(
                             prefFile, Context.MODE_PRIVATE);
                 }
+                SharedPreferences device = devicePreferences;
+                if (device != null) {
+                    device.registerOnSharedPreferenceChangeListener(PREFS_LISTENER);
+                }
+                SharedPreferences credential = credentialPreferences;
+                if (credential != null && credential != device) {
+                    credential.registerOnSharedPreferenceChangeListener(PREFS_LISTENER);
+                }
             } catch (Throwable ignored) {
                 devicePreferences = null;
                 credentialPreferences = null;
             }
+            refreshCachedSettings();
             prefsResolved = true;
         }
     }
 
-    private static boolean readStockBoolean(Context context, String key, boolean defaultValue) {
+    private static void refreshCachedSettings() {
         try {
-            resolvePreferences(context);
-            SharedPreferences device = devicePreferences;
-            if (device != null && device.contains(key)) {
-                return device.getBoolean(key, defaultValue);
-            }
-            SharedPreferences credential = credentialPreferences;
-            if (credential != null && credential.contains(key)) {
-                return credential.getBoolean(key, defaultValue);
-            }
+            debugEnabledCache = readDirectBoolean(DEBUG_PREF_KEY, false);
+            toggleEnabledCache = readDirectBoolean(PREF_KEY, true);
         } catch (Throwable ignored) {
-            // Fall through to the default value.
+            // Keep the previous cached settings.
+        }
+    }
+
+    private static boolean readDirectBoolean(String key, boolean defaultValue) {
+        SharedPreferences device = devicePreferences;
+        if (device != null && device.contains(key)) {
+            return device.getBoolean(key, defaultValue);
+        }
+        SharedPreferences credential = credentialPreferences;
+        if (credential != null && credential.contains(key)) {
+            return credential.getBoolean(key, defaultValue);
         }
         return defaultValue;
     }
@@ -330,18 +356,25 @@ public final class WToURuntime {
      * older releases). If neither can be read, leave the text unchanged.
      */
     private static boolean isVietnameseKeyboard(Context context, Object pea) {
-        long now = System.nanoTime();
-        long checked = localeCheckedAtNanos;
-        if (checked != 0L && now - checked < 250_000_000L) {
-            return localeVietnamese;
+        if (localeCacheResolved && pea != null && localePeaCache == pea) {
+            return localeVietnameseCache;
         }
         boolean result = isVietnameseKeyboardUncached(context, pea);
-        localeVietnamese = result;
-        localeCheckedAtNanos = now;
+        if (pea != null) {
+            localePeaCache = pea;
+            localeVietnameseCache = result;
+            localeCacheResolved = true;
+        }
         return result;
     }
 
     private static boolean isVietnameseKeyboardUncached(Context context, Object pea) {
+        // Prefer Gboard's in-memory ImeDef locale: no InputMethodManager
+        // binder call on the typing hot path.
+        Locale locale = PeaLocale.read(pea);
+        if (locale != null) {
+            return "vi".equals(locale.getLanguage());
+        }
         if (Build.VERSION.SDK_INT >= 28) {
             try {
                 InputMethodManager imm = (InputMethodManager) context.getSystemService(
@@ -359,12 +392,10 @@ public final class WToURuntime {
                     }
                 }
             } catch (Throwable ignored) {
-                // Fall through to Gboard's ImeDef locale.
+                // Leave the transform off if the locale cannot be determined.
             }
         }
-
-        Locale locale = PeaLocale.read(pea);
-        return locale != null && "vi".equals(locale.getLanguage());
+        return false;
     }
 
     /**
