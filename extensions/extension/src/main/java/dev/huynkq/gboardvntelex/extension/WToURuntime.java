@@ -26,7 +26,7 @@ public final class WToURuntime {
     /** Must match the preference keys in the patched Telex settings screen. */
     public static final String PREF_KEY = "gboard_vn_telex_w_to_u";
     public static final String DEBUG_PREF_KEY = "gboard_vn_telex_debug_log";
-    private static final String DEBUG_HEADER = "Telex debug 1.0.18\n";
+    private static final String DEBUG_HEADER = "Telex debug 1.0.19\n";
 
     private static volatile Context appContext;
     private static volatile Object inputBundle;
@@ -174,6 +174,41 @@ public final class WToURuntime {
         } catch (Throwable ignored) {
             DIFF_TRANSFORMER.reset();
         }
+    }
+
+    /** Diagnostic for Emoji Kitchen / sticker image share failures (debug only). */
+    public static void debugEmojiShareError(Context context, Object response) {
+        try {
+            if (context == null || !isDebugEnabled(context)) return;
+            String result = "null";
+            if (response != null) {
+                Field field = response.getClass().getDeclaredField("d");
+                field.setAccessible(true);
+                Object value = field.get(response);
+                result = String.valueOf(value);
+            }
+            debugLog(context, "E emoji-share result=[" + sanitizeDebug(result) + "]");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Diagnostic for exceptions caught by Gboard's image share pipeline (debug only). */
+    public static void debugThrowable(Object value) {
+        try {
+            if (!(value instanceof Throwable)) return;
+            Context context = appContext;
+            if (context == null || !isDebugEnabled(context)) return;
+            Throwable throwable = (Throwable) value;
+            String message = throwable.getClass().getName() + ": " + throwable.getMessage();
+            debugLog(context, "E exception " + sanitizeDebug(message));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String sanitizeDebug(String value) {
+        if (value == null) return "";
+        String clean = value.replace('\n', ' ').replace('\r', ' ');
+        return clean.length() > 110 ? clean.substring(0, 110) + "..." : clean;
     }
 
     private static final StringBuilder DEBUG_LOG = new StringBuilder();

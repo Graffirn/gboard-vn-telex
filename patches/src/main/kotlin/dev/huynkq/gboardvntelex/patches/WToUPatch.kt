@@ -167,6 +167,7 @@ val gboardVietnameseTelexWToUPatch = bytecodePatch(
         // each diff fragment alone would treat every w independently and break
         // ww escapes / w horns that need the surrounding word.
         injectGcmDiffTransform()
+        injectEmojiShareDiagnostics()
     }
 }
 
@@ -291,5 +292,40 @@ private fun copyExistingIcon(header: Element, root: Element) {
     }
     if (fallback != null) {
         header.setAndroidAttribute("icon", fallback)
+    }
+}
+
+private fun BytecodePatchContext.injectEmojiShareDiagnostics() {
+    // Debug-only diagnostics for Emoji Kitchen / sticker image share failures.
+    val responseClass = mutableClassDefBy("Lgtl;")
+    val responseMethod = findMethod(
+        responseClass,
+        "Lgtl;",
+        "b",
+        listOf("Landroid/content/Context;", "Lmrd;"),
+    )
+    val responseImpl = responseMethod.implementation
+        ?: error("Gboard target mismatch: Lgtl;->b has no bytecode")
+    if (responseImpl.instructions.none { it.toString().contains("debugEmojiShareError") }) {
+        responseMethod.addInstructions(
+            0,
+            "invoke-static {p1, p0}, $EXTENSION_CLASS->debugEmojiShareError(Landroid/content/Context;Ljava/lang/Object;)V",
+        )
+    }
+
+    val workerClass = mutableClassDefBy("Lgtn;")
+    val workerMethod = findMethod(
+        workerClass,
+        "Lgtn;",
+        "apply",
+        listOf("Ljava/lang/Object;"),
+    )
+    val workerImpl = workerMethod.implementation
+        ?: error("Gboard target mismatch: Lgtn;->apply has no bytecode")
+    if (workerImpl.instructions.none { it.toString().contains("debugThrowable") }) {
+        workerMethod.addInstructions(
+            0,
+            "invoke-static {p1}, $EXTENSION_CLASS->debugThrowable(Ljava/lang/Object;)V",
+        )
     }
 }
